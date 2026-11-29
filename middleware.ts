@@ -27,6 +27,12 @@ export async function middleware(request: NextRequest) {
 
   const { data } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
+
+  // For /api/admin/*, unauthenticated requests must return 401 JSON instead of redirecting
+  if (path.startsWith('/api/admin') && !data.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const isAdminArea = path.startsWith('/admin') && !path.startsWith('/admin/login');
 
   if (isAdminArea && !data.user) {
@@ -38,5 +44,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*'],
+  matcher: ['/admin/:path*', '/api/admin/:path*'],
 };
