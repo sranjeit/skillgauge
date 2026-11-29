@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.0 – Phase 2: Employee and Department Master
+- **Departments Management (`/admin/departments`)**:
+  - Full CRUD operations: list, create, edit, activate/deactivate departments.
+  - Case-insensitive unique name validation and description support.
+  - Live employee allocation counts per department.
+  - Non-destructive deactivation (existing employee associations preserved).
+- **Employees Management (`/admin/employees`)**:
+  - Search by employee full name or 10-digit mobile number.
+  - Filter by department and active status with server-side `.range()` pagination.
+  - Add, edit, activate/deactivate employees.
+  - Strictly limited fields: `full_name`, `mobile_number`, `department_id`, `is_active`, and `registered_at`.
+- **Excel (.xlsx) Import (`/admin/employees/import`)**:
+  - Requires columns: `Employee Name | Mobile Number | Department`.
+  - Downloadable sample template (`/api/admin/employees/template`).
+  - Pre-save validation and preview table classifying rows as `New`, `Update`, `Duplicate-in-file`, or `Invalid`.
+  - Normalisation of mobile numbers (stripping formatting, `+91`, `91`, or leading `0`).
+  - Optional update of existing records matching mobile numbers.
+  - Max 5 MB upload size and up to 5,000 rows.
+  - Metadata tracking in `employee_import_batches` without storing uploaded files.
+- **Excel (.xlsx) Export (`/api/admin/employees/export`)**:
+  - Respects active search and department/status filters.
+  - Role-based mobile masking (`******XXXX`) for coordinators, unmasked for `super_admin`.
+- **Audit Logging**:
+  - Automatic audit logging for department create/edit/deactivate, employee create/edit/deactivate, import save, and export events.
+- **Automated Tests**:
+  - 14 Vitest unit and integration test cases covering mobile normalisation, validation, import classification, and authorization guards.
+
 ## 0.1.0 – Phase 1 Foundation
 - Next.js (App Router) + TypeScript + Tailwind scaffold.
 - Supabase schema migration 0001 with constraints, indexes, and RLS on all tables.

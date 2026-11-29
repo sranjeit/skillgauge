@@ -56,7 +56,13 @@ Remove `ADMIN_INITIAL_PASSWORD` from `.env.local` afterwards.
 - `templates/` – sample Excel/CSV import formats (create .xlsx from these)
 - `scripts/create-admin.mjs` – first admin creation
 
-## Known Phase 1 limits
-- Dashboard numbers, employee/question/session modules are placeholders.
+## Phase 2: Employee and Department Master
+- **Departments**: Access at `/admin/departments` to view, create, edit, and toggle active status. Includes employee count per department.
+- **Employees**: Access at `/admin/employees` for search, filtering, pagination, manual creation, and editing.
+- **Excel Import**: Access at `/admin/employees/import` to upload `.xlsx` files with columns `Employee Name | Mobile Number | Department`. Provides an interactive validation preview, classification (`New`, `Update`, `Duplicate-in-file`, `Invalid`), and optional existing record updates.
+- **Excel Export**: Export filtered employee lists with role-based mobile number masking (unmasked for `super_admin`, masked for `coordinator`).
+- **Tests**: Run `npm test` to execute Vitest unit and integration suites.
+
+## Known Phase 1 & 2 limits
+- Dashboard statistics, question bank, examination setup, live sessions, and results modules are placeholders (scheduled for Phase 3+).
 - Join flow is disabled until Phase 4.
-- Excel import, exam engine and reports are not built yet.

@@ -1,0 +1,241 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { requireAdmin } from '@/lib/auth/admin';
+import { createSupabaseServiceClient } from '@/lib/supabase/admin';
+import { EmployeeSchema, EmployeeUpdateSchema, maskMobile } from '@/lib/validation';
+import { logAuditEvent } from '@/lib/audit';
+
+// GET: list employees with search, department filter, status filter, and pagination
+export async function GET(request: NextRequest) {
+  try {
+    const admin = await requireAdmin();
+    const { searchParams } = new URL(request.url);
+
+    const search = (searchParams.get('search') || '').trim();
+    const departmentId = (searchParams.get('department_id') || '').trim();
+    const status = searchParams.get('status'); // 'all', 'active', 'inactive'
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
+    const pageSize = Math.min(100, Math.max(10, parseInt(searchParams.get('pageSize') || '20', 10)));
+
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+
+    const supabase = createSupabaseServiceClient();
+
+    let query = supabase
+      .from('employees')
+      .select('id, full_name, mobile_number, department_id, is_active, registered_at, departments(id, name)', { count: 'exact' });
+
+    if (departmentId && departmentId !== 'all') {
+      query = query.eq('department_id', departmentId);
+    }
+
+    if (status === 'active') {
+      query = query.eq('is_active', true);
+    } else if (status === 'inactive') {
+      query = query.eq('is_active', false);
+    }
+
+    if (search) {
+      // If numeric, search mobile; otherwise search name (case-insensitive)
+      if (/^[0-9]+$/.test(search)) {
+        query = query.ilike('mobile_number', `%${search}%`);
+      } else {
+        query = query.ilike('full_name', `%${search}%`);
+      }
+    }
+
+    query = query.order('registered_at', { ascending: false }).range(from, to);
+
+    const { data: employees, count, error } = await query;
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // Role-based mobile masking
+    // super_admin sees full mobile; coordinator sees full mobile in web UI or masked as per requirement
+    // In export masking is enforced for coordinators. In Web UI, let's include both raw (if super_admin) or masked.
+    const isSuperAdmin = admin.role === 'super_admin';
+    const formattedEmployees = (employees || []).map((emp: any) => ({
+      id: emp.id,
+      full_name: emp.full_name,
+      mobile_number: emp.mobile_number,
+      masked_mobile: maskMobile(emp.mobile_number),
+      department_id: emp.department_id,
+      department_name: emp.departments?.name || 'Unknown',
+      is_active: emp.is_active,
+      registered_at: emp.registered_at,
+    }));
+
+    return NextResponse.json({
+      employees: formattedEmployees,
+      total: count || 0,
+      page,
+      pageSize,
+      totalPages: Math.ceil((count || 0) / pageSize),
+      isSuperAdmin,
+    });
+  } catch (err: any) {
+    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
+    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+  }
+}
+
+// POST: add employee
+export async function POST(request: NextRequest) {
+  try {
+    const admin = await requireAdmin();
+    const body = await request.json();
+    const parsed = EmployeeSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    }
+
+    const { full_name, mobile_number, department_id, is_active } = parsed.data;
+    const supabase = createSupabaseServiceClient();
+
+    // Verify department exists and is active
+    const { data: dept } = await supabase
+      .from('departments')
+      .select('id, is_active')
+      .eq('id', department_id)
+      .maybeSingle();
+
+    if (!dept) {
+      return NextResponse.json({ error: 'Selected department does not exist' }, { status: 400 });
+    }
+    if (!dept.is_active) {
+      return NextResponse.json({ error: 'Cannot assign employee to an inactive department' }, { status: 400 });
+    }
+
+    // Check duplicate mobile
+    const { data: existingMobile } = await supabase
+      .from('employees')
+      .select('id')
+      .eq('mobile_number', mobile_number)
+      .maybeSingle();
+
+    if (existingMobile) {
+      return NextResponse.json({ error: 'An employee with this mobile number already exists' }, { status: 400 });
+    }
+
+    const { data: employee, error } = await supabase
+      .from('employees')
+      .insert({
+        full_name,
+        mobile_number,
+        department_id,
+        is_active: is_active ?? true,
+      })
+      .select('id, full_name, mobile_number, department_id, is_active, registered_at')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    await logAuditEvent({
+      actorId: admin.id,
+      action: 'employee.create',
+      entityType: 'employee',
+      entityId: employee.id,
+      details: {
+        full_name: employee.full_name,
+        masked_mobile: maskMobile(employee.mobile_number),
+        department_id: employee.department_id,
+        is_active: employee.is_active,
+      },
+    });
+
+    return NextResponse.json({ employee });
+  } catch (err: any) {
+    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
+    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+  }
+}
+
+// PATCH: edit or deactivate employee
+export async function PATCH(request: NextRequest) {
+  try {
+    const admin = await requireAdmin();
+    const body = await request.json();
+    const parsed = EmployeeUpdateSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    }
+
+    const { id, ...updates } = parsed.data;
+    const supabase = createSupabaseServiceClient();
+
+    // If department_id is updated, check that it exists and is active
+    if (updates.department_id) {
+      const { data: dept } = await supabase
+        .from('departments')
+        .select('id, is_active')
+        .eq('id', updates.department_id)
+        .maybeSingle();
+
+      if (!dept) {
+        return NextResponse.json({ error: 'Department does not exist' }, { status: 400 });
+      }
+      if (!dept.is_active) {
+        return NextResponse.json({ error: 'Cannot assign employee to an inactive department' }, { status: 400 });
+      }
+    }
+
+    // If mobile is updated, check uniqueness
+    if (updates.mobile_number) {
+      const { data: existingMobile } = await supabase
+        .from('employees')
+        .select('id')
+        .eq('mobile_number', updates.mobile_number)
+        .neq('id', id)
+        .maybeSingle();
+
+      if (existingMobile) {
+        return NextResponse.json({ error: 'Mobile number is already in use by another employee' }, { status: 400 });
+      }
+    }
+
+    const payload: Record<string, any> = {};
+    if (updates.full_name !== undefined) payload.full_name = updates.full_name;
+    if (updates.mobile_number !== undefined) payload.mobile_number = updates.mobile_number;
+    if (updates.department_id !== undefined) payload.department_id = updates.department_id;
+    if (updates.is_active !== undefined) payload.is_active = updates.is_active;
+
+    const { data: updated, error } = await supabase
+      .from('employees')
+      .update(payload)
+      .eq('id', id)
+      .select('id, full_name, mobile_number, department_id, is_active, registered_at')
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const action = updates.is_active === false
+      ? 'employee.deactivate'
+      : updates.is_active === true
+      ? 'employee.activate'
+      : 'employee.edit';
+
+    await logAuditEvent({
+      actorId: admin.id,
+      action,
+      entityType: 'employee',
+      entityId: updated.id,
+      details: {
+        ...payload,
+        mobile_number: payload.mobile_number ? maskMobile(payload.mobile_number) : undefined,
+      },
+    });
+
+    return NextResponse.json({ employee: updated });
+  } catch (err: any) {
+    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
+    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+  }
+}
