@@ -1,3 +1,5 @@
+import { requireAdmin } from '@/lib/auth/admin';
+
 // Phase 1 placeholder. Dashboard statistics are added in Phase 6.
 const CARDS = [
   'Registered employees',
@@ -11,7 +13,9 @@ const CARDS = [
   'Overall pass %',
 ];
 
-export default function AdminDashboardPage() {
+export default async function AdminDashboardPage() {
+  await requireAdmin();
+
   return (
     <div>
       <h1 className="mb-6 text-2xl font-semibold text-navy">Dashboard</h1>
