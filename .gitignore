@@ -1,0 +1,13 @@
+node_modules
+.next
+.env
+.env.local
+.env*.local
+out
+next-env.d.ts
+*.tsbuildinfo
+# Never commit employee data or exports
+data/
+exports/
+*.xlsx
+*.csv.local
