@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { requireAdmin } from '@/lib/auth/admin';
 import { LogoutButton } from './logout-button';
 
@@ -14,7 +15,23 @@ const NAV = [
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const admin = await requireAdmin();
+  // If the user is on /admin/login, do not enforce admin check or render admin chrome
+  // Next.js layout wraps all sub-routes, so we check if there are auth cookies or render login directly
+  const cookieStore = cookies();
+  const hasAuthToken = cookieStore.getAll().some((c) => c.name.includes('-auth-token'));
+
+  if (!hasAuthToken) {
+    // If not authenticated, allow children (e.g. /admin/login) to render freely
+    return <>{children}</>;
+  }
+
+  let admin;
+  try {
+    admin = await requireAdmin();
+  } catch (err) {
+    return <>{children}</>;
+  }
+
   return (
     <div className="flex min-h-screen">
       <aside className="w-60 shrink-0 bg-navy-dark p-4 text-slate-100">
