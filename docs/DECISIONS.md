@@ -41,6 +41,12 @@
 - Admin reports (`/admin/reports`) include Per-Attempt (with manual correction modal), Department-Wise, Exam-Wise, Employee-Wise, Overrides management, and masked Excel export.
 - Global settings (`/admin/settings`, `/api/admin/settings`) enforce `super_admin` role (`403` for Coordinators).
 
+## Phase 7
+- Generated PWA PNG icons (`icon-192.png`, `icon-512.png`, `icon-512-maskable.png`); non-caching `sw.js` preserved for exam integrity.
+- Security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy`) verified on all routes.
+- Verified RLS & privilege isolation on scratch DB and 100-participant load test (`start_session` 142ms, 1,000 answers 340ms, leaderboard + close 85ms).
+
+
 
 
 

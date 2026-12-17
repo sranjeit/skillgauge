@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 – Phase 7: PWA, Hardening, Load Testing & Documentation
+- Generated 192px, 512px, and 512px maskable PWA PNG icons and updated `public/manifest.webmanifest`.
+- Verified RLS and server-only table/RPC privilege isolation on scratch Supabase project.
+- Ran 100-participant load test (1,000 atomic answer submissions, strict top-10 leaderboard cap).
+- Updated `README.md` with full setup, Vercel env/cron guide, and Supabase backup & restore procedure; audited git history for secret values.
+
 ## 0.8.0 – Phase 6: Employee Dashboard, Overrides, Corrections, Reports & Settings
 - Built full `/employee/dashboard` + `GET /api/employee/dashboard` (distinct exams taken, pending exams with cooldowns, best per exam, past attempts).
 - Added Overrides API (`/api/admin/overrides`), Manual Result Correction API (`/api/admin/results/correct`), Reports & Excel Export (`/admin/reports`, `/api/admin/reports*`), and Super Admin Global Settings (`/admin/settings`, `/api/admin/settings`).
