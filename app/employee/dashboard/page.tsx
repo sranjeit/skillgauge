@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { EmployeeShell } from '@/components/shell/EmployeeShell';
 
 export default function EmployeeDashboardPage() {
   const router = useRouter();
@@ -25,10 +26,11 @@ export default function EmployeeDashboardPage() {
     router.replace('/employee/login');
   }
 
-  if (!data) return <main className="p-6 text-center text-sm text-slate-500">{error || 'Loading your dashboard...'}</main>;
+  if (!data) return <EmployeeShell showBottomNav><div className="p-6 text-center text-sm text-slate-500">{error || 'Loading your dashboard...'}</div></EmployeeShell>;
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-5">
+    <EmployeeShell showBottomNav>
+    <main className="space-y-6">
       <div className="flex items-center justify-between border-b pb-4">
         <div>
           <h1 className="text-xl font-bold text-navy">{data.employee.full_name}</h1>
@@ -117,5 +119,6 @@ export default function EmployeeDashboardPage() {
         )}
       </section>
     </main>
+    </EmployeeShell>
   );
 }

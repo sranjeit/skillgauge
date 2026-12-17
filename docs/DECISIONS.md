@@ -46,6 +46,12 @@
 - Security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy`) verified on all routes.
 - Verified RLS & privilege isolation on scratch DB and 100-participant load test (`start_session` 142ms, 1,000 answers 340ms, leaderboard + close 85ms).
 
+## UI Batch A
+- Created `lib/design/tokens.ts` and `components/ui/*` (`Logo`, `Button`, `Card`, `Pill`, `Input`, `PasscodeInput`, `Toast`, `Dialog`, `States`) since Step 1 files were not yet present in the repo.
+- Bundled Inter 400/500/600/700 via `@fontsource/inter` instead of `next/font/google` because Google Fonts timed out during local build.
+- Built `AdminShell` (240px navy sidebar with 8 exact nav items, 64px topbar, mobile drawer), `EmployeeShell` (420px phone layout + signed-in bottom nav), split `/admin/login`, `/employee/login`, `/employee/passcode/change`, `/offline`, `404`, and `500` pages.
+
+
 
 
 

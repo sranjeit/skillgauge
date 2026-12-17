@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 – UI Batch A: Design System, Shells & Auth Pages
+- Added `lib/design/tokens.ts`, self-hosted Inter (`@fontsource/inter`), `lucide-react`, and shared `components/ui/*` + `components/shell/*` (`AdminShell`, `EmployeeShell`).
+- Rebuilt `/admin/login` (split navy layout), `/employee/login`, `/employee/passcode/change`, `/offline`, `404`, and `500` pages; saved 390px and 1440px screenshots in `docs/screenshots/batch-a/`.
+
 ## 1.0.0 – Phase 7: PWA, Hardening, Load Testing & Documentation
 - Generated 192px, 512px, and 512px maskable PWA PNG icons and updated `public/manifest.webmanifest`.
 - Verified RLS and server-only table/RPC privilege isolation on scratch Supabase project.

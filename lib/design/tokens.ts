@@ -1,0 +1,41 @@
+export const tokens = {
+  colors: {
+    navy: '#1e3a5f',
+    navyDark: '#14283f',
+    navyLight: '#2b4f7e',
+    projector: '#0f2540',
+    sky: '#0284c7',
+    skySoft: '#e0f2fe',
+    slate50: '#f8fafc',
+    slate200: '#e2e8f0',
+    slate500: '#64748b',
+    slate700: '#334155',
+    slate900: '#0f172a',
+    white: '#ffffff',
+    success: '#047857',
+    successSoft: '#d1fae5',
+    warning: '#b45309',
+    warningSoft: '#fef3c7',
+    danger: '#b91c1c',
+    dangerSoft: '#fee2e2',
+  },
+  font: {
+    family: 'Inter',
+    weights: [400, 500, 600, 700] as const,
+  },
+  radius: {
+    control: '0.5rem',
+    card: '1rem',
+    pill: '9999px',
+  },
+  layout: {
+    sidebarWidth: '240px',
+    topbarHeight: '64px',
+    adminMaxWidth: '1200px',
+    phoneMaxWidth: '420px',
+  },
+  motion: {
+    fast: '150ms',
+    normal: '200ms',
+  },
+} as const;

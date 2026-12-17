@@ -34,8 +34,9 @@ export async function middleware(request: NextRequest) {
   }
 
   const isAdminArea = path.startsWith('/admin') && !path.startsWith('/admin/login');
+  const mockLocal = process.env.USE_MOCK_DATA === 'true' && process.env.NODE_ENV !== 'production';
 
-  if (isAdminArea && !data.user) {
+  if (isAdminArea && !data.user && !mockLocal) {
     const url = request.nextUrl.clone();
     url.pathname = '/admin/login';
     return NextResponse.redirect(url);

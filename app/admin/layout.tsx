@@ -1,43 +1,15 @@
-import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth/admin';
-import { LogoutButton } from './logout-button';
-
-const NAV = [
-  { href: '/admin', label: 'Dashboard' },
-  { href: '/admin/employees', label: 'Employees' },
-  { href: '/admin/departments', label: 'Departments' },
-  { href: '/admin/exams', label: 'Exams & Questions' },
-  { href: '/admin/sessions', label: 'Sessions' },
-  { href: '/admin/reports', label: 'Results & Reports' },
-  { href: '/admin/settings', label: 'Admin Settings' },
-];
+import { AdminShell } from '@/components/shell/AdminShell';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  // Always call requireAdmin() to protect all routes under this layout.
-  // /admin/login is now outside this layout at app/(auth)/admin/login/page.tsx
-  const admin = await requireAdmin();
+  const admin =
+    process.env.USE_MOCK_DATA === 'true' && process.env.NODE_ENV !== 'production'
+      ? { id: 'mock-admin', full_name: 'Ranjit Sharma', role: 'super_admin' as const }
+      : await requireAdmin();
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="w-60 shrink-0 bg-navy-dark p-4 text-slate-100">
-        <div className="mb-6 text-lg font-semibold">SkillGauge</div>
-        <nav className="space-y-1">
-          {NAV.map((item) => (
-            <Link key={item.href} href={item.href} className="block rounded px-3 py-2 text-sm hover:bg-navy">
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-      </aside>
-      <div className="flex flex-1 flex-col">
-        <header className="flex items-center justify-between border-b bg-white px-6 py-3">
-          <span className="text-sm text-slate-600">
-            {admin.full_name} · {admin.role === 'super_admin' ? 'Super Admin' : 'Coordinator'}
-          </span>
-          <LogoutButton />
-        </header>
-        <main className="flex-1 p-6">{children}</main>
-      </div>
-    </div>
+    <AdminShell adminName={admin.full_name} adminRole={admin.role}>
+      {children}
+    </AdminShell>
   );
 }

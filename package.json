@@ -12,9 +12,11 @@
     "create-admin": "node scripts/create-admin.mjs"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.2",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
     "bcryptjs": "^3.0.3",
+    "lucide-react": "^1.94.0",
     "next": "14.2.15",
     "qrcode": "^1.5.4",
     "react": "18.3.1",
