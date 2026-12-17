@@ -36,6 +36,12 @@
 - Timer colour bands: green `<70%`, amber `70–89%`, red `>=90%`; includes dark/light projector theme toggle.
 - After-exam screen shows Top Scorer(s), Participant Count, Session Average, and All-Time Best (score + holder name(s)).
 
+## Phase 6
+- Employee dashboard displays distinct exams taken, applicable non-cleared pending exams with cooldown dates, best per exam, and past attempts (own data only).
+- Admin reports (`/admin/reports`) include Per-Attempt (with manual correction modal), Department-Wise, Exam-Wise, Employee-Wise, Overrides management, and masked Excel export.
+- Global settings (`/admin/settings`, `/api/admin/settings`) enforce `super_admin` role (`403` for Coordinators).
+
+
 
 
 

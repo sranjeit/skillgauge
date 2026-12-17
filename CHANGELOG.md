@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 – Phase 6: Employee Dashboard, Overrides, Corrections, Reports & Settings
+- Built full `/employee/dashboard` + `GET /api/employee/dashboard` (distinct exams taken, pending exams with cooldowns, best per exam, past attempts).
+- Added Overrides API (`/api/admin/overrides`), Manual Result Correction API (`/api/admin/results/correct`), Reports & Excel Export (`/admin/reports`, `/api/admin/reports*`), and Super Admin Global Settings (`/admin/settings`, `/api/admin/settings`).
+
 ## 0.7.0 – Phase 5: Big Screen & After-Exam Summary
 - Added `GET /api/admin/sessions/[id]/leaderboard` backed by `get_session_live_leaderboard` and `get_session_after_exam_summary` (strict Top-20% / max-10 privacy boundary).
 - Built projector-ready `/admin/live/[sessionId]` with server-anchored elapsed timer (green/amber/red bands), animated Top-20% bars, unlabelled fixed-height lower bars, dark/light theme toggle, and After-Exam summary with All-Time Best (score + holder name).
