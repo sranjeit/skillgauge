@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
-import { EmployeeSchema, EmployeeUpdateSchema, maskMobile } from '@/lib/validation';
+import { EmployeeSchema, EmployeeUpdateSchema, maskMobile, maskFor } from '@/lib/validation';
 import { logAuditEvent } from '@/lib/audit';
 
 // GET: list employees with search, department filter, status filter, and pagination
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
     const formattedEmployees = (employees || []).map((emp: any) => ({
       id: emp.id,
       full_name: emp.full_name,
-      mobile_number: emp.mobile_number,
+      mobile_number: isSuperAdmin ? emp.mobile_number : maskMobile(emp.mobile_number),
       masked_mobile: maskMobile(emp.mobile_number),
       department_id: emp.department_id,
       department_name: emp.departments?.name || 'Unknown',
@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ employee });
+    return NextResponse.json({ employee: maskFor(admin.role, employee) });
   } catch (err: any) {
     if (err instanceof UnauthorizedError) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -237,7 +237,7 @@ export async function PATCH(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ employee: updated });
+    return NextResponse.json({ employee: maskFor(admin.role, updated) });
   } catch (err: any) {
     if (err instanceof UnauthorizedError) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

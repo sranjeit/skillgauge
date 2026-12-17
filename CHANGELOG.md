@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 – Phase 0: Audit fixes
+- `/api/admin/*` return 401 JSON when signed out (`requireAdminApi`).
+- Coordinators get masked mobiles in employees API responses.
+- Added masking tests.
+
 ## 0.2.0 – Phase 2: Employee and Department Master
 - **Departments Management (`/admin/departments`)**:
   - Full CRUD operations: list, create, edit, activate/deactivate departments.

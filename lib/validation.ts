@@ -36,6 +36,11 @@ export function maskMobile(mobile: string): string {
   return '******' + mobile.slice(-4);
 }
 
+/** Returns the record with mobile_number masked unless the role is super_admin. */
+export function maskFor<T extends { mobile_number: string }>(role: string, e: T): T {
+  return role === 'super_admin' ? e : { ...e, mobile_number: maskMobile(e.mobile_number) };
+}
+
 // Zod schemas for Phase 2 validation
 export const DepartmentSchema = z.object({
   name: z.string().trim().min(1, 'Department name is required').max(120, 'Department name too long'),

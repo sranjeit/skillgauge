@@ -130,7 +130,7 @@ export default function EmployeesPage() {
           body: JSON.stringify({
             id: editingEmp.id,
             full_name: fullName,
-            mobile_number: mobileNumber,
+            ...(mobileNumber !== editingEmp.mobile_number ? { mobile_number: mobileNumber } : {}),
             department_id: departmentId,
             is_active: isActive,
           }),
