@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAdmin } from '@/lib/auth/admin';
+import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { maskMobile } from '@/lib/validation';
 import { logAuditEvent } from '@/lib/audit';
@@ -8,7 +8,7 @@ import * as XLSX from 'xlsx';
 // GET: export employee list respecting filters, with role-based masking
 export async function GET(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const { searchParams } = new URL(request.url);
 
     const search = (searchParams.get('search') || '').trim();
@@ -94,7 +94,9 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }

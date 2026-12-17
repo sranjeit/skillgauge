@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAdmin } from '@/lib/auth/admin';
+import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { EmployeeSchema, EmployeeUpdateSchema, maskMobile } from '@/lib/validation';
 import { logAuditEvent } from '@/lib/audit';
@@ -7,7 +7,7 @@ import { logAuditEvent } from '@/lib/audit';
 // GET: list employees with search, department filter, status filter, and pagination
 export async function GET(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const { searchParams } = new URL(request.url);
 
     const search = (searchParams.get('search') || '').trim();
@@ -76,15 +76,17 @@ export async function GET(request: NextRequest) {
       isSuperAdmin,
     });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }
 
 // POST: add employee
 export async function POST(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const body = await request.json();
     const parsed = EmployeeSchema.safeParse(body);
 
@@ -150,15 +152,17 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ employee });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }
 
 // PATCH: edit or deactivate employee
 export async function PATCH(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const body = await request.json();
     const parsed = EmployeeUpdateSchema.safeParse(body);
 
@@ -235,7 +239,9 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ employee: updated });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }

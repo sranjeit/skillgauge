@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAdmin } from '@/lib/auth/admin';
+import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { classifyImportRows, type ParsedImportRow } from '@/lib/validation';
 import { logAuditEvent } from '@/lib/audit';
@@ -11,7 +11,7 @@ const MAX_ROWS = 5000;
 // POST: Handles upload preview or save
 export async function POST(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const contentType = request.headers.get('content-type') || '';
 
     const supabase = createSupabaseServiceClient();
@@ -221,7 +221,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Unsupported Content-Type' }, { status: 400 });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }

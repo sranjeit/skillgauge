@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth/admin';
+import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import * as XLSX from 'xlsx';
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireAdminApi();
 
     const sampleData = [
       ['Employee Name', 'Mobile Number', 'Department'],
@@ -30,7 +30,9 @@ export async function GET() {
       },
     });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAdmin } from '@/lib/auth/admin';
+import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { DepartmentSchema, DepartmentUpdateSchema } from '@/lib/validation';
 import { logAuditEvent } from '@/lib/audit';
@@ -7,7 +7,7 @@ import { logAuditEvent } from '@/lib/audit';
 // GET: list departments with employee counts
 export async function GET(request: NextRequest) {
   try {
-    await requireAdmin();
+    await requireAdminApi();
     const supabase = createSupabaseServiceClient();
 
     // Fetch all departments
@@ -39,15 +39,17 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ departments: result });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }
 
 // POST: create department
 export async function POST(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const body = await request.json();
     const parsed = DepartmentSchema.safeParse(body);
 
@@ -92,15 +94,17 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ department: dept });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }
 
 // PATCH: edit or activate/deactivate department
 export async function PATCH(request: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminApi();
     const body = await request.json();
     const parsed = DepartmentUpdateSchema.safeParse(body);
 
@@ -157,7 +161,9 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ department: updated });
   } catch (err: any) {
-    if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
-    return NextResponse.json({ error: err.message || 'Unauthorized' }, { status: 401 });
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }
 }
