@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 – Phase 4: Start, Exam Engine, Expiry Sweep & Monitoring
+- Added Start confirmation modal (editable duration) and Close Session button in `/admin/sessions/[id]`, plus live participant monitoring table with 30s heartbeat disconnect detection.
+- Built server-timed mobile exam engine (`/exam/[sessionId]`, `/api/exam/state`, `/api/exam/answer`, `/api/exam/submit`) with shuffled options mapped server-side, zero answer leakage, refresh-safe state restoration, Submit confirmation, and Result screen.
+- Added `/api/cron/sweep` + `vercel.json` daily cron for expired attempt auto-submit and 90-day telemetry retention.
+
 ## 0.5.0 – Phase 3: Sessions, QR, Employee Join, Approvals & Passcode Resets
 - Added Sessions CRUD & Ready screen (`/admin/sessions`, `/admin/sessions/[id]`) with QR code, 6-char fallback code, full-screen projector view, live approval table, Approve All, Reject with reason, Add Latecomer, and Cancel.
 - Built mobile PWA `/join` flow (QR/code entry, new self-registration, pre-imported initial passcode setup, existing login + forced temp-code reset, waiting room, pre-start rules).

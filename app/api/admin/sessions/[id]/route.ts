@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { maskMobile } from '@/lib/validation';
+import { isParticipantDisconnected } from '@/lib/exam';
+import { logAuditEvent } from '@/lib/audit';
 
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -20,6 +22,19 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
 
+    if (session.status === 'in_progress') {
+      await supabase.rpc('auto_submit_expired_attempts', { p_session_id: sessionId });
+      const { data: refreshed } = await supabase
+        .from('exam_sessions')
+        .select('status, completed_at')
+        .eq('id', sessionId)
+        .single();
+      if (refreshed) {
+        session.status = refreshed.status;
+        session.completed_at = refreshed.completed_at;
+      }
+    }
+
     let joinDisplay: { sessionCode: string; joinUrl: string; qrDataUrl: string; expiresAt: string } | null = null;
     if (session.status === 'ready') {
       const { data: secret } = await supabase
@@ -36,26 +51,41 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       }
     }
 
-    const { data: participants } = await supabase
-      .from('session_participants')
-      .select('id, employee_id, status, is_latecomer, join_source, joined_at, approved_at, rejected_at, rejection_reason, last_seen_at, employees(full_name, mobile_number, departments(name))')
-      .eq('session_id', sessionId)
-      .order('joined_at', { ascending: false });
+    const [{ data: participants }, { data: attempts }] = await Promise.all([
+      supabase
+        .from('session_participants')
+        .select('id, employee_id, status, is_latecomer, join_source, joined_at, approved_at, rejected_at, rejection_reason, last_seen_at, employees(full_name, mobile_number, departments(name))')
+        .eq('session_id', sessionId)
+        .order('joined_at', { ascending: false }),
+      supabase
+        .from('exam_attempts')
+        .select('participant_id, status, current_question_order, answered_count')
+        .eq('session_id', sessionId),
+    ]);
 
+    const attemptMap = new Map((attempts || []).map((a) => [a.participant_id, a]));
+    const nowMs = Date.now();
     const isSuperAdmin = admin.role === 'super_admin';
-    const formatted = (participants || []).map((p: any) => ({
-      id: p.id,
-      employee_id: p.employee_id,
-      full_name: p.employees?.full_name || 'Unknown',
-      department_name: p.employees?.departments?.name || 'Unknown',
-      mobile_number: isSuperAdmin ? p.employees?.mobile_number : maskMobile(p.employees?.mobile_number || ''),
-      status: p.status,
-      is_latecomer: p.is_latecomer,
-      join_source: p.join_source,
-      joined_at: p.joined_at,
-      rejection_reason: p.rejection_reason,
-      last_seen_at: p.last_seen_at,
-    }));
+    const formatted = (participants || []).map((p: any) => {
+      const att = attemptMap.get(p.id);
+      const disconnected = isParticipantDisconnected(p.status, p.last_seen_at, nowMs);
+      return {
+        id: p.id,
+        employee_id: p.employee_id,
+        full_name: p.employees?.full_name || 'Unknown',
+        department_name: p.employees?.departments?.name || 'Unknown',
+        mobile_number: isSuperAdmin ? p.employees?.mobile_number : maskMobile(p.employees?.mobile_number || ''),
+        status: p.status,
+        display_status: disconnected ? 'disconnected' : p.status,
+        is_latecomer: p.is_latecomer,
+        join_source: p.join_source,
+        joined_at: p.joined_at,
+        rejection_reason: p.rejection_reason,
+        last_seen_at: p.last_seen_at,
+        current_question_order: att ? Math.min(att.current_question_order, session.questions_per_attempt) : null,
+        answered_count: att?.answered_count ?? null,
+      };
+    });
 
     const counts = {
       waiting: formatted.filter((p) => p.status === 'waiting').length,
@@ -117,6 +147,32 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       const { data, error } = await supabase.rpc('add_latecomer', {
         p_session_id: sessionId,
         p_employee_id: body.employeeId,
+        p_admin_id: admin.id,
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ result: data });
+    }
+
+    if (body.action === 'start') {
+      const dur = body.durationMinutes ? Number(body.durationMinutes) : null;
+      const { data, error } = await supabase.rpc('start_session', {
+        p_session_id: sessionId,
+        p_duration_minutes: dur,
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      await logAuditEvent({
+        actorId: admin.id,
+        action: 'session.start',
+        entityType: 'exam_session',
+        entityId: sessionId,
+        details: data as any,
+      });
+      return NextResponse.json({ result: data });
+    }
+
+    if (body.action === 'close') {
+      const { data, error } = await supabase.rpc('close_session', {
+        p_session_id: sessionId,
         p_admin_id: admin.id,
       });
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });

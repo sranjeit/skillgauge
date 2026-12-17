@@ -26,5 +26,11 @@
 - Session fallback code uses 6 chars from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (excluding `0/O/1/I/L`).
 - Passcodes hashed with `bcryptjs` (pure JS, cost 10); lock checked via `check_passcode_lock` before every `bcrypt.compare`.
 
+## Phase 4
+- Last answer does NOT auto-submit; employee sees Submit confirmation (answered/unanswered counts) or time expires.
+- Disconnected status on admin monitoring table derived from `last_seen_at > 30s` while `in_progress`.
+- Daily cron `/api/cron/sweep` (`0 2 * * *` in `vercel.json`) guarded by `CRON_SECRET` Bearer token; runs `auto_submit_expired_attempts`, `purge_expired_session_join_secrets`, and `purge_old_passcode_attempts(90)`.
+
+
 
 

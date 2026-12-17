@@ -1,12 +1,13 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
 type Step = 'entry' | 'new' | 'set_passcode' | 'login' | 'waiting';
 
 function JoinFlow() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const qrToken = searchParams.get('t') || '';
 
@@ -36,7 +37,16 @@ function JoinFlow() {
     if (step !== 'waiting' || !sessionInfo?.id) return;
     const poll = async () => {
       const res = await fetch(`/api/join/status?sessionId=${sessionInfo.id}`);
-      if (res.ok) setStatusData(await res.json());
+      if (res.ok) {
+        const d = await res.json();
+        setStatusData(d);
+        if (
+          (d.sessionStatus === 'in_progress' || d.sessionStatus === 'completed') &&
+          ['in_progress', 'completed', 'auto_submitted'].includes(d.participantStatus)
+        ) {
+          router.push(`/exam/${sessionInfo.id}`);
+        }
+      }
     };
     poll();
     const t = setInterval(poll, 3000);

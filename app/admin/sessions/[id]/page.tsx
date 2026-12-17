@@ -6,7 +6,9 @@ import { useParams } from 'next/navigation';
 
 interface Participant {
   id: string; employee_id: string; full_name: string; department_name: string;
-  mobile_number: string; status: string; joined_at: string | null; rejection_reason: string | null;
+  mobile_number: string; status: string; display_status?: string;
+  joined_at: string | null; rejection_reason: string | null;
+  current_question_order?: number | null; answered_count?: number | null;
 }
 
 export default function SessionDetailPage() {
@@ -16,6 +18,9 @@ export default function SessionDetailPage() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [counts, setCounts] = useState({ waiting: 0, approved: 0, rejected: 0, active: 0 });
   const [fullscreenQr, setFullscreenQr] = useState(false);
+  const [startModalOpen, setStartModalOpen] = useState(false);
+  const [startDuration, setStartDuration] = useState('');
+  const [skippedNotice, setSkippedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Add latecomer search
@@ -47,6 +52,9 @@ export default function SessionDetailPage() {
     });
     const data = await res.json();
     if (!res.ok) { setError(data.error || 'Action failed'); return; }
+    if (payload.action === 'start' && data.result?.skipped_participants?.length > 0) {
+      setSkippedNotice(`${data.result.skipped_participants.length} approved participant(s) were skipped at Start due to eligibility re-check.`);
+    }
     loadSession();
   }
 
@@ -91,9 +99,29 @@ export default function SessionDetailPage() {
             {session.exam_name} · {session.questions_per_attempt} Q · {session.duration_minutes} min · Pass {session.passing_percentage}% · Status: <strong className="uppercase">{session.status}</strong>
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {session.status === 'ready' && (
+            <button
+              onClick={() => { setStartDuration(String(session.duration_minutes)); setStartModalOpen(true); }}
+              disabled={counts.approved === 0}
+              className="rounded bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-40"
+            >
+              Start Exam ({counts.approved})
+            </button>
+          )}
           {session.status === 'ready' && joinDisplay && (
             <button onClick={() => setFullscreenQr(true)} className="rounded border border-navy px-3 py-2 text-sm font-medium text-navy">Full-Screen QR</button>
+          )}
+          {['in_progress', 'completed'].includes(session.status) && (
+            <Link href={`/admin/live/${sessionId}`} className="rounded bg-navy px-3 py-2 text-sm font-medium text-white">Big Screen</Link>
+          )}
+          {session.status === 'in_progress' && (
+            <button
+              onClick={() => { if (confirm('Close session now? Remaining in-progress attempts will be auto-submitted.')) postAction({ action: 'close' }); }}
+              className="rounded border border-amber-400 px-3 py-2 text-sm text-amber-800 hover:bg-amber-50"
+            >
+              Close Session
+            </button>
           )}
           {['ready', 'in_progress'].includes(session.status) && (
             <button
@@ -110,6 +138,7 @@ export default function SessionDetailPage() {
       </div>
 
       {error && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {skippedNotice && <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{skippedNotice}</div>}
 
       {session.status === 'ready' && joinDisplay && (
         <div className="grid gap-6 rounded-lg border bg-white p-6 md:grid-cols-2">
@@ -163,6 +192,7 @@ export default function SessionDetailPage() {
                 <th className="px-4 py-2.5">Mobile</th>
                 <th className="px-4 py-2.5">Joined</th>
                 <th className="px-4 py-2.5">Status</th>
+                {session.status !== 'ready' && <th className="px-4 py-2.5">Progress</th>}
                 <th className="px-4 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
@@ -176,9 +206,16 @@ export default function SessionDetailPage() {
                   <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{p.mobile_number}</td>
                   <td className="px-4 py-2.5 text-xs text-slate-500">{p.joined_at ? new Date(p.joined_at).toLocaleTimeString('en-IN') : '—'}</td>
                   <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium">{p.status}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.display_status === 'disconnected' ? 'bg-red-100 text-red-700' : 'bg-slate-100'}`}>
+                      {p.display_status || p.status}
+                    </span>
                     {p.rejection_reason && <span className="ml-2 text-xs text-red-600">({p.rejection_reason})</span>}
                   </td>
+                  {session.status !== 'ready' && (
+                    <td className="px-4 py-2.5 text-xs text-slate-600">
+                      {p.current_question_order ? `Q ${p.current_question_order} of ${session.questions_per_attempt} (${p.answered_count ?? 0} ans)` : '—'}
+                    </td>
+                  )}
                   <td className="space-x-2 px-4 py-2.5 text-right">
                     {session.status === 'ready' && p.status === 'waiting' && (
                       <button onClick={() => postAction({ action: 'approve', participantId: p.id })} className="font-medium text-emerald-700 hover:underline">Approve</button>
@@ -201,6 +238,37 @@ export default function SessionDetailPage() {
           </table>
         </div>
       </div>
+
+      {startModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold text-navy">Confirm Start Exam</h2>
+            <div className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
+              <div>Exam: <strong>{session.exam_name}</strong></div>
+              <div>Questions per attempt: <strong>{session.questions_per_attempt}</strong></div>
+              <div>Passing percentage: <strong>{session.passing_percentage}%</strong></div>
+              <div>Approved participants: <strong className="text-emerald-700">{counts.approved}</strong></div>
+              <div>Waiting (excluded at Start): <strong className="text-amber-700">{counts.waiting}</strong></div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Duration (minutes)</label>
+              <input type="number" min={1} max={300} value={startDuration} onChange={(e) => setStartDuration(e.target.value)} className="mt-1 w-full rounded border px-3 py-2 text-sm" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setStartModalOpen(false)} className="rounded border px-4 py-2 text-sm">Cancel</button>
+              <button
+                onClick={async () => {
+                  setStartModalOpen(false);
+                  await postAction({ action: 'start', durationMinutes: Number(startDuration) });
+                }}
+                className="rounded bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+              >
+                Start Now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
