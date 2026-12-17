@@ -31,6 +31,12 @@
 - Disconnected status on admin monitoring table derived from `last_seen_at > 30s` while `in_progress`.
 - Daily cron `/api/cron/sweep` (`0 2 * * *` in `vercel.json`) guarded by `CRON_SECRET` Bearer token; runs `auto_submit_expired_attempts`, `purge_expired_session_join_secrets`, and `purge_old_passcode_attempts(90)`.
 
+## Phase 5
+- Big screen (`/admin/live/[sessionId]`) requires active admin session, polls `/api/admin/sessions/[id]/leaderboard` every 4s, and listens to PII-free `state_changed` Realtime broadcast pings.
+- Timer colour bands: green `<70%`, amber `70–89%`, red `>=90%`; includes dark/light projector theme toggle.
+- After-exam screen shows Top Scorer(s), Participant Count, Session Average, and All-Time Best (score + holder name(s)).
+
+
 
 
 

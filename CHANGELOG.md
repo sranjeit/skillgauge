@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 – Phase 5: Big Screen & After-Exam Summary
+- Added `GET /api/admin/sessions/[id]/leaderboard` backed by `get_session_live_leaderboard` and `get_session_after_exam_summary` (strict Top-20% / max-10 privacy boundary).
+- Built projector-ready `/admin/live/[sessionId]` with server-anchored elapsed timer (green/amber/red bands), animated Top-20% bars, unlabelled fixed-height lower bars, dark/light theme toggle, and After-Exam summary with All-Time Best (score + holder name).
+
 ## 0.6.0 – Phase 4: Start, Exam Engine, Expiry Sweep & Monitoring
 - Added Start confirmation modal (editable duration) and Close Session button in `/admin/sessions/[id]`, plus live participant monitoring table with 30s heartbeat disconnect detection.
 - Built server-timed mobile exam engine (`/exam/[sessionId]`, `/api/exam/state`, `/api/exam/answer`, `/api/exam/submit`) with shuffled options mapped server-side, zero answer leakage, refresh-safe state restoration, Submit confirmation, and Result screen.

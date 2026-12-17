@@ -36,3 +36,13 @@ export function isParticipantDisconnected(
   if (!lastSeenAt) return true;
   return nowMs - new Date(lastSeenAt).getTime() > thresholdMs;
 }
+
+export type TimerBand = 'green' | 'amber' | 'red';
+
+export function getTimerBand(elapsedSec: number, durationMinutes: number): TimerBand {
+  const totalSec = Math.max(durationMinutes * 60, 1);
+  const pct = (Math.max(0, elapsedSec) / totalSec) * 100;
+  if (pct >= 90) return 'red';
+  if (pct >= 70) return 'amber';
+  return 'green';
+}
