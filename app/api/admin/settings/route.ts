@@ -17,11 +17,15 @@ export async function GET() {
     const map = new Map((settingsRows || []).map((r) => [r.key, Number(r.value)]));
     let admins: any[] = [];
     if (isSuperAdmin) {
-      const { data: adminRows } = await supabase
-        .from('admin_profiles')
-        .select('id, email, full_name, role, is_active, created_at')
-        .order('created_at', { ascending: true });
-      admins = adminRows || [];
+      const [{ data: adminRows }, { data: authUsers }] = await Promise.all([
+        supabase
+          .from('admin_profiles')
+          .select('id, full_name, role, is_active, created_at')
+          .order('created_at', { ascending: true }),
+        supabase.auth.admin.listUsers(),
+      ]);
+      const emailById = new Map((authUsers?.users || []).map((u) => [u.id, u.email || '']));
+      admins = (adminRows || []).map((a) => ({ ...a, email: emailById.get(a.id) || '' }));
     }
 
     return NextResponse.json({
@@ -116,7 +120,6 @@ export async function POST(request: NextRequest) {
       .from('admin_profiles')
       .insert({
         id: created.user.id,
-        email: String(email).trim().toLowerCase(),
         full_name: String(fullName).trim(),
         role,
         is_active: true,
