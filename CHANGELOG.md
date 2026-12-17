@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 – Phase 1: Exam Engine Database Migration
+- Added `supabase/migrations/0002_exam_engine.sql` (exams, exam_departments, credentials, sessions, telemetry, approvals, clearances, cooldowns, overrides, corrections, RLS, and 26 atomic server-only RPCs).
+- Verified on scratch Supabase project (empty DB, legacy backfill, parallel lockout, parallel submit, submit vs. expiry sweep race, cleared skip, unused override, in-progress cancel).
+
 ## 0.2.1 – Phase 0: Audit fixes
 - `/api/admin/*` return 401 JSON when signed out (`requireAdminApi`).
 - Coordinators get masked mobiles in employees API responses.

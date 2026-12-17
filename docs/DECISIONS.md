@@ -4,3 +4,15 @@
 - Coordinators receive masked mobiles (`******XXXX`) in employees API GET/POST/PATCH responses; edit form only sends `mobile_number` when changed.
 - Employee import preview echoes the uploader's own file rows (needed for confirm step); not masked.
 - `docs/SPEC.md` and `docs/proposed-0002.sql` kept local/untracked until Phase 1.
+
+## Phase 1
+- Mobile regex kept as `^[6-9][0-9]{9}$`.
+- QR and session code stored server-side in `session_join_secrets` with 4-hour TTL, purged on Start/Cancel/Complete/expiry.
+- Top 20% leaderboard: `K = LEAST(10, CEIL(0.2 * approved))`, strict cap, ties broken by `answered_count desc, updated_at asc, id asc`.
+- All-time best returns both score and holder name(s).
+- Cancel allowed in `ready` and `in_progress` (discards attempts, writes no clearances/cooldowns); approved users rejectable only while `ready`.
+- Department restriction enforced as hard block at join and re-checked at Start; deactivated exam blocks Start.
+- Overrides: `cooldown` or `clearance`, single-use, 7-day default expiry, revocable, consumed at Start only when bypassing an active block.
+- Lock ordering enforced everywhere: `exam_sessions` first, then `exam_attempts`; `record_join_attempt` locks mobile advisory lock then IP advisory lock.
+- Trigger functions and all server-only RPCs revoked from `public`, `anon`, `authenticated`; RPCs granted to `service_role`.
+
