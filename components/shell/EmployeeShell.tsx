@@ -24,13 +24,13 @@ export function EmployeeShell({
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 safe-pt">
       <OfflineBanner />
-      <div
+      <main
         className={`mx-auto flex w-full max-w-[420px] flex-1 flex-col px-4 py-6 ${
           showBottomNav ? 'pb-24' : ''
         }`}
       >
         {children}
-      </div>
+      </main>
 
       {showBottomNav && (
         <nav
