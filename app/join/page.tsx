@@ -1,8 +1,16 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { EmployeeShell } from '@/components/shell/EmployeeShell';
+import { GaugeIcon } from '@/components/ui/Logo';
+import { Card } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
+import { PasscodeInput } from '@/components/ui/PasscodeInput';
+import { Button } from '@/components/ui/Button';
+import { Pill } from '@/components/ui/Pill';
+import { Skeleton } from '@/components/ui/States';
 
 type Step = 'entry' | 'new' | 'set_passcode' | 'login' | 'waiting';
 
@@ -12,9 +20,11 @@ function JoinFlow() {
   const qrToken = searchParams.get('t') || '';
 
   const [step, setStep] = useState<Step>('entry');
+  const [showCodeField, setShowCodeField] = useState(!qrToken);
   const [sessionCode, setSessionCode] = useState('');
   const [mobile, setMobile] = useState('');
   const [fullName, setFullName] = useState('');
+  const [deptSearch, setDeptSearch] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [passcode, setPasscode] = useState('');
@@ -51,19 +61,38 @@ function JoinFlow() {
     poll();
     const t = setInterval(poll, 3000);
     return () => clearInterval(t);
-  }, [step, sessionInfo?.id]);
+  }, [step, sessionInfo?.id, router]);
 
-  async function handleLookup(e: React.FormEvent) {
+  async function handleLookup(e: FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(null);
+    const cleanMobile = mobile.replace(/\D/g, '');
+    if (!/^[6-9][0-9]{9}$/.test(cleanMobile)) {
+      setError('Enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!qrToken && sessionCode.trim().length < 6) {
+      setError('Enter the 6-character session code shown on the screen.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
     try {
       const res = await fetch('/api/join/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ qrToken, sessionCode: sessionCode.trim().toUpperCase(), mobile }),
+        body: JSON.stringify({ qrToken, sessionCode: sessionCode.trim().toUpperCase(), mobile: cleanMobile }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not verify session');
+      if (!res.ok) {
+        if (res.status === 429 && String(data.error).toLowerCase().includes('locked')) {
+          setError('Too many wrong attempts. Try again in 15 minutes.');
+        } else if (res.status === 429) {
+          setError('Too many tries. Wait a moment and try again.');
+        } else {
+          setError(data.error || "Couldn't find that session. Check the code and try again.");
+        }
+        return;
+      }
       setSessionInfo(data.session);
       if (data.mode === 'new') {
         setDepartments(data.departments || []);
@@ -75,19 +104,37 @@ function JoinFlow() {
       } else {
         setEmpInfo(data.employee);
         setMustChange(Boolean(data.mustChangePasscode));
-        if (data.tempPasscodeExpired) setError('Temporary passcode expired. Ask Admin for a new reset.');
+        if (data.tempPasscodeExpired) setError('Your temporary code expired. Ask your admin for a new reset.');
         setStep('login');
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(null);
+    setError(null);
+    if (step === 'new' && !fullName.trim()) {
+      setError('Enter your full name.');
+      return;
+    }
+    if ((step === 'new' || step === 'set_passcode') && passcode !== confirmPasscode) {
+      setError("Passcodes don't match.");
+      return;
+    }
+    if (passcode.length !== 4) {
+      setError('Enter a 4-digit passcode.');
+      return;
+    }
+    if (mustChange && (newPasscode.length !== 4 || newPasscode !== confirmNewPasscode)) {
+      setError('Enter and confirm your new 4-digit passcode.');
+      return;
+    }
+
+    setBusy(true);
     try {
       const res = await fetch('/api/join/submit', {
         method: 'POST',
@@ -106,147 +153,235 @@ function JoinFlow() {
       const data = await res.json();
       if (data.requiresPasscodeChange) {
         setMustChange(true);
-        setError(data.error || 'Set a new 4-digit passcode to continue.');
+        setError('Temporary code accepted. Set a new 4-digit passcode to continue.');
         return;
       }
-      if (!res.ok) throw new Error(data.error || 'Could not join session');
+      if (!res.ok) {
+        if (res.status === 429 && String(data.error).toLowerCase().includes('locked')) {
+          setError('Too many wrong attempts. Try again in 15 minutes.');
+        } else if (res.status === 429) {
+          setError('Too many tries. Wait a moment and try again.');
+        } else {
+          setError(data.error || "Couldn't join this session. Try again.");
+        }
+        return;
+      }
       setStep('waiting');
-    } catch (err: any) {
-      setError(err.message);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   }
 
+  const filteredDepts = departments.filter((d) =>
+    d.name.toLowerCase().includes(deptSearch.trim().toLowerCase()),
+  );
+
   if (step === 'waiting') {
     const pStatus = statusData?.participantStatus || 'waiting';
     const sStatus = statusData?.sessionStatus || 'ready';
-    return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-        <div className="space-y-4 rounded-xl border bg-white p-6 shadow-sm">
-          <div className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-            {pStatus === 'rejected' ? 'Rejected' : pStatus === 'approved' ? 'Approved' : 'Registered'}
+
+    if (pStatus === 'approved' && sStatus === 'ready') {
+      return (
+        <div className="my-auto space-y-5">
+          <div className="text-center">
+            <Pill status="approved" label="Approved" />
+            <h1 className="mt-3 text-2xl font-semibold text-slate-900">Before you start</h1>
+            <p className="mt-1 text-sm text-slate-500">Waiting for the admin to start.</p>
           </div>
-          <h1 className="text-xl font-bold text-navy">{statusData?.examName || sessionInfo?.examName}</h1>
-          <div className="text-sm text-slate-700">
-            <div><strong>{statusData?.employeeName || empInfo?.fullName || fullName}</strong></div>
+          <Card className="p-6">
+            <ol className="list-decimal space-y-2.5 pl-5 text-sm text-slate-700">
+              <li>Keep your phone on silent.</li>
+              <li>Take only urgent calls, outside the room.</li>
+              <li>Don&apos;t talk to others during the exam.</li>
+              <li>Don&apos;t look at other people&apos;s screens.</li>
+              <li>Answer on your own.</li>
+              <li>The timer starts when the admin begins the exam. Keep this page open.</li>
+            </ol>
+          </Card>
+        </div>
+      );
+    }
+
+    return (
+      <div className="my-auto space-y-5">
+        <Card className="space-y-4 p-6">
+          <div className="flex items-center justify-between">
+            <h1 className="text-xl font-semibold text-slate-900">
+              {pStatus === 'rejected' ? 'Entry declined' : "You're registered"}
+            </h1>
+            <Pill
+              status={pStatus === 'rejected' ? 'rejected' : 'waiting'}
+              label={pStatus === 'rejected' ? 'Rejected' : 'Waiting for admin approval'}
+            />
+          </div>
+          <div className="space-y-0.5 text-sm">
+            <div className="font-semibold text-slate-900">
+              {statusData?.employeeName || empInfo?.fullName || fullName}
+            </div>
             <div className="text-slate-500">{statusData?.departmentName || empInfo?.departmentName}</div>
+            <div className="pt-1 text-xs font-medium text-navy">
+              {statusData?.examName || sessionInfo?.examName}
+            </div>
           </div>
 
           {pStatus === 'rejected' ? (
-            <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-              You were not approved for this session{statusData?.rejectionReason ? `: ${statusData.rejectionReason}` : '.'}
-            </div>
-          ) : pStatus === 'approved' && sStatus === 'ready' ? (
-            <div className="space-y-2 rounded-lg bg-amber-50 p-4 text-sm text-slate-800">
-              <div className="font-semibold text-navy">Exam Rules — Please Read</div>
-              <ul className="list-disc space-y-1 pl-5 text-xs">
-                <li>Keep your phone on silent.</li>
-                <li>Take only urgent calls, and step outside to do so.</li>
-                <li>Do not talk to others during the exam.</li>
-                <li>Do not look at other people&apos;s screens.</li>
-                <li>Answer on your own.</li>
-                <li>The timer starts when the admin begins the exam. Keep this page open.</li>
-              </ul>
-            </div>
+            <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+              You weren&apos;t approved for this session
+              {statusData?.rejectionReason ? `: ${statusData.rejectionReason}` : '.'}
+            </p>
           ) : (
-            <div className="rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
-              <div className="font-medium">Waiting for admin approval</div>
-              <p className="mt-1 text-xs text-slate-500">Please wait. Do not close this page.</p>
+            <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-amber-600" aria-hidden="true" />
+              <span>Keep this page open. It updates automatically when approved.</span>
             </div>
           )}
-        </div>
-      </main>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-      <h1 className="mb-1 text-center text-2xl font-bold text-navy">SkillGauge</h1>
-      <p className="mb-6 text-center text-sm text-slate-500">
-        {sessionInfo ? `${sessionInfo.examName}` : qrToken ? 'QR session detected. Enter your mobile number.' : 'Enter the session code and your mobile number.'}
-      </p>
+    <div className="my-auto space-y-6">
+      <div className="flex flex-col items-center text-center">
+        <GaugeIcon size={48} variant="navy" />
+        <h1 className="mt-3 text-2xl font-semibold text-slate-900">Join the exam</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          {sessionInfo ? sessionInfo.examName : 'Enter your mobile number to continue.'}
+        </p>
+      </div>
 
-      {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      <Card className="p-6">
+        {error && (
+          <div role="alert" className="mb-4 rounded-lg bg-red-50 px-3.5 py-2.5 text-sm text-red-800 ring-1 ring-red-200">
+            {error}
+          </div>
+        )}
 
-      {step === 'entry' && (
-        <form onSubmit={handleLookup} className="space-y-4">
-          {!qrToken && (
-            <input
-              value={sessionCode}
-              onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
-              placeholder="6-character session code"
-              maxLength={6}
-              required
-              className="w-full rounded-lg border px-4 py-3 text-center font-mono text-lg tracking-widest uppercase"
+        {step === 'entry' && (
+          <form onSubmit={handleLookup} noValidate className="space-y-4">
+            <Input
+              id="join-mobile"
+              label="Mobile number"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              maxLength={10}
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value)}
+              placeholder="10-digit mobile number"
             />
-          )}
-          <input
-            inputMode="numeric"
-            value={mobile}
-            onChange={(e) => setMobile(e.target.value)}
-            placeholder="10-digit mobile number"
-            required
-            className="w-full rounded-lg border px-4 py-3 text-lg"
-          />
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-navy py-3.5 text-base font-semibold text-white disabled:opacity-50">
-            {busy ? 'Checking...' : 'Continue'}
-          </button>
-          <p className="text-center text-xs text-slate-500">
-            Checking past results? <Link href="/employee/login" className="font-medium text-navy underline">Employee Login</Link>
-          </p>
-        </form>
-      )}
+            {showCodeField && (
+              <Input
+                id="join-code"
+                label="Session code"
+                maxLength={6}
+                value={sessionCode}
+                onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
+                placeholder="6-character code"
+                className="font-mono tracking-widest uppercase"
+              />
+            )}
+            <Button type="submit" fullWidth size="lg" disabled={busy}>
+              {busy ? 'Checking...' : 'Continue'}
+            </Button>
+            {qrToken && !showCodeField && (
+              <button
+                type="button"
+                onClick={() => setShowCodeField(true)}
+                className="w-full text-center text-xs font-medium text-navy underline"
+              >
+                Can&apos;t scan? Enter session code.
+              </button>
+            )}
+          </form>
+        )}
 
-      {step === 'new' && (
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="text-xs font-medium text-slate-600">New Registration ({mobile})</div>
-          <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" required className="w-full rounded-lg border px-4 py-3 text-base" />
-          <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required className="w-full rounded-lg border px-4 py-3 text-base">
-            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          <input type="password" inputMode="numeric" maxLength={4} value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="Create 4-digit passcode" required className="w-full rounded-lg border px-4 py-3 text-base" />
-          <input type="password" inputMode="numeric" maxLength={4} value={confirmPasscode} onChange={(e) => setConfirmPasscode(e.target.value)} placeholder="Confirm 4-digit passcode" required className="w-full rounded-lg border px-4 py-3 text-base" />
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-navy py-3.5 text-base font-semibold text-white">{busy ? 'Registering...' : 'Register & Join'}</button>
-        </form>
-      )}
+        {step === 'new' && (
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <Input id="reg-name" label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" />
+            <div className="space-y-1.5">
+              <label htmlFor="reg-dept" className="block text-sm font-medium text-slate-800">Department</label>
+              {departments.length > 6 && (
+                <input
+                  type="search"
+                  aria-label="Filter departments"
+                  value={deptSearch}
+                  onChange={(e) => setDeptSearch(e.target.value)}
+                  placeholder="Search department..."
+                  className="mb-1.5 min-h-[40px] w-full rounded-lg bg-white px-3 py-1.5 text-sm ring-1 ring-slate-300"
+                />
+              )}
+              <select
+                id="reg-dept"
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg bg-white px-3 py-2 text-base ring-1 ring-slate-300 md:text-sm"
+              >
+                {filteredDepts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <PasscodeInput id="reg-pin" label="Create passcode" value={passcode} onChange={setPasscode} />
+            <PasscodeInput id="reg-pin-confirm" label="Confirm passcode" value={confirmPasscode} onChange={setConfirmPasscode} />
+            <Button type="submit" fullWidth size="lg" disabled={busy}>
+              {busy ? 'Creating account...' : 'Create account and join'}
+            </Button>
+          </form>
+        )}
 
-      {step === 'set_passcode' && empInfo && (
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="rounded-lg bg-slate-50 p-3 text-sm">
-            <div className="font-semibold text-navy">{empInfo.fullName}</div>
-            <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
-          </div>
-          <input type="password" inputMode="numeric" maxLength={4} value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="Set 4-digit passcode" required className="w-full rounded-lg border px-4 py-3 text-base" />
-          <input type="password" inputMode="numeric" maxLength={4} value={confirmPasscode} onChange={(e) => setConfirmPasscode(e.target.value)} placeholder="Confirm 4-digit passcode" required className="w-full rounded-lg border px-4 py-3 text-base" />
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-navy py-3.5 text-base font-semibold text-white">{busy ? 'Saving...' : 'Set Passcode & Join'}</button>
-        </form>
-      )}
+        {step === 'set_passcode' && empInfo && (
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-3.5 text-sm">
+              <div className="font-semibold text-slate-900">{empInfo.fullName}</div>
+              <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
+            </div>
+            <PasscodeInput id="set-pin" label="Set passcode" value={passcode} onChange={setPasscode} />
+            <PasscodeInput id="set-pin-confirm" label="Confirm passcode" value={confirmPasscode} onChange={setConfirmPasscode} />
+            <Button type="submit" fullWidth size="lg" disabled={busy}>
+              {busy ? 'Saving...' : 'Set passcode and join'}
+            </Button>
+          </form>
+        )}
 
-      {step === 'login' && empInfo && (
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="rounded-lg bg-slate-50 p-3 text-sm">
-            <div className="font-semibold text-navy">{empInfo.fullName}</div>
-            <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
-          </div>
-          <input type="password" inputMode="numeric" maxLength={4} value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder={mustChange ? 'Enter 4-digit temporary code' : 'Enter 4-digit passcode'} required className="w-full rounded-lg border px-4 py-3 text-base" />
-          {mustChange && (
-            <>
-              <input type="password" inputMode="numeric" maxLength={4} value={newPasscode} onChange={(e) => setNewPasscode(e.target.value)} placeholder="New 4-digit passcode" required className="w-full rounded-lg border px-4 py-3 text-base" />
-              <input type="password" inputMode="numeric" maxLength={4} value={confirmNewPasscode} onChange={(e) => setConfirmNewPasscode(e.target.value)} placeholder="Confirm new 4-digit passcode" required className="w-full rounded-lg border px-4 py-3 text-base" />
-            </>
-          )}
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-navy py-3.5 text-base font-semibold text-white">{busy ? 'Joining...' : 'Join Session'}</button>
-        </form>
-      )}
-    </main>
+        {step === 'login' && empInfo && (
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-3.5 text-sm">
+              <div className="font-semibold text-slate-900">{empInfo.fullName}</div>
+              <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
+            </div>
+            <PasscodeInput
+              id="login-pin"
+              label={mustChange ? 'Temporary code' : 'Passcode'}
+              value={passcode}
+              onChange={setPasscode}
+            />
+            {mustChange && (
+              <>
+                <PasscodeInput id="login-new-pin" label="New passcode" value={newPasscode} onChange={setNewPasscode} />
+                <PasscodeInput id="login-new-pin-c" label="Confirm new passcode" value={confirmNewPasscode} onChange={setConfirmNewPasscode} />
+              </>
+            )}
+            <Button type="submit" fullWidth size="lg" disabled={busy}>
+              {busy ? 'Joining...' : 'Join session'}
+            </Button>
+          </form>
+        )}
+      </Card>
+
+      <p className="text-center text-sm text-slate-600">
+        Checking past results?{' '}
+        <Link href="/employee/login" className="font-medium text-navy underline">Sign in</Link>
+      </p>
+    </div>
   );
 }
 
 export default function JoinPage() {
   return (
-    <Suspense fallback={<main className="p-6 text-center text-sm text-slate-500">Loading...</main>}>
-      <JoinFlow />
-    </Suspense>
+    <EmployeeShell>
+      <Suspense fallback={<div className="space-y-4 py-12"><Skeleton className="h-12" /><Skeleton className="h-44" /></div>}>
+        <JoinFlow />
+      </Suspense>
+    </EmployeeShell>
   );
 }

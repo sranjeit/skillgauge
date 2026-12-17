@@ -52,9 +52,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Role-based mobile masking
-    // super_admin sees full mobile; coordinator sees full mobile in web UI or masked as per requirement
-    // In export masking is enforced for coordinators. In Web UI, let's include both raw (if super_admin) or masked.
+    const ids = (employees || []).map((e: any) => e.id);
+    const passcodeSet = new Set<string>();
+    if (ids.length > 0) {
+      const { data: creds } = await supabase
+        .from('employee_credentials')
+        .select('employee_id, passcode_hash')
+        .in('employee_id', ids);
+      for (const c of creds || []) {
+        if (c.passcode_hash) passcodeSet.add(c.employee_id);
+      }
+    }
+
     const isSuperAdmin = admin.role === 'super_admin';
     const formattedEmployees = (employees || []).map((emp: any) => ({
       id: emp.id,
@@ -64,6 +73,7 @@ export async function GET(request: NextRequest) {
       department_id: emp.department_id,
       department_name: emp.departments?.name || 'Unknown',
       is_active: emp.is_active,
+      has_passcode: passcodeSet.has(emp.id),
       registered_at: emp.registered_at,
     }));
 

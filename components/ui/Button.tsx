@@ -23,12 +23,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
   fullWidth?: boolean;
+  loading?: boolean;
 }
 
 export function Button({
   variant = 'primary',
   size = 'md',
   fullWidth = false,
+  loading = false,
+  disabled,
+  children,
   className = '',
   type = 'button',
   ...props
@@ -36,8 +40,11 @@ export function Button({
   return (
     <button
       type={type}
+      disabled={disabled || loading}
       className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 ${VARIANT_CLS[variant]} ${SIZE_CLS[size]} ${fullWidth ? 'w-full' : ''} ${className}`}
       {...props}
-    />
+    >
+      {loading ? 'Working...' : children}
+    </button>
   );
 }

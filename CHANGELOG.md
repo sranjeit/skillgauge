@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 – UI Batches B–H: Full Professional UI Across Employee & Admin Portals
+- Batch B: Rebuilt `/join` (all branches, waiting room, pre-start rules), `/exam/[sessionId]`, `/employee/dashboard`, and `/employee/result/[attemptId]` (+ `GET /api/employee/results/[attemptId]`).
+- Batch C: Added `GET /api/admin/dashboard`, rebuilt `/admin` with 9 metric tiles and 4 Recharts charts (navy/sky palette), `/admin/departments`, `/admin/employees` (passcode status + one-time 4-digit temp code modal), and `/admin/employees/import` (4-step stepper).
+- Batch D: Added `GET /api/admin/exams/[id]`, rebuilt `/admin/exams`, `/admin/exams/new`, and 4-tab `/admin/exams/[id]` (Settings, Questions with employee preview & Excel import, Sessions, History).
+- Batch E: Added `/admin/exam-setup`, rebuilt `/admin/sessions`, `/admin/sessions/[id]` (Ready QR + full-screen projector QR + start/cancel dialogs), and `/admin/sessions/[id]/approvals` (filter tabs, latecomer search, reject reason).
+- Batch F: Polished `/admin/live/[sessionId]` projector & after-exam hero view; added `/admin/monitoring/[sessionId]` with 30s heartbeat disconnect pill and Close session.
+- Batch G & H: Added `/admin/overrides`, rebuilt `/admin/reports` (4 tabs, Excel export confirmation, inline manual correction), enhanced `/api/admin/settings` & `/admin/settings` (global defaults + Super Admin account management).
+
 ## 1.1.0 – UI Batch A: Design System, Shells & Auth Pages
 - Added `lib/design/tokens.ts`, self-hosted Inter (`@fontsource/inter`), `lucide-react`, and shared `components/ui/*` + `components/shell/*` (`AdminShell`, `EmployeeShell`).
 - Rebuilt `/admin/login` (split navy layout), `/employee/login`, `/employee/passcode/change`, `/offline`, `404`, and `500` pages; saved 390px and 1440px screenshots in `docs/screenshots/batch-a/`.

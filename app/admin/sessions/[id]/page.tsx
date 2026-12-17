@@ -1,89 +1,167 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { Check, Copy, Maximize2, Minimize2, Monitor, Users } from 'lucide-react';
+import { Card, MetricTile } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Pill } from '@/components/ui/Pill';
+import { Input } from '@/components/ui/Input';
+import { Dialog } from '@/components/ui/Dialog';
+import { ErrorState, Skeleton } from '@/components/ui/States';
+import { useToast } from '@/components/ui/Toast';
+import { formatElapsed } from '@/lib/format';
 
-interface Participant {
-  id: string; employee_id: string; full_name: string; department_name: string;
-  mobile_number: string; status: string; display_status?: string;
-  joined_at: string | null; rejection_reason: string | null;
-  current_question_order?: number | null; answered_count?: number | null;
-}
+export default function SessionReadyPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const { toast } = useToast();
 
-export default function SessionDetailPage() {
-  const { id: sessionId } = useParams<{ id: string }>();
-  const [session, setSession] = useState<any>(null);
-  const [joinDisplay, setJoinDisplay] = useState<{ sessionCode: string; joinUrl: string; qrDataUrl: string; expiresAt: string } | null>(null);
-  const [participants, setParticipants] = useState<Participant[]>([]);
-  const [counts, setCounts] = useState({ waiting: 0, approved: 0, rejected: 0, active: 0 });
-  const [fullscreenQr, setFullscreenQr] = useState(false);
-  const [startModalOpen, setStartModalOpen] = useState(false);
-  const [startDuration, setStartDuration] = useState('');
-  const [skippedNotice, setSkippedNotice] = useState<string | null>(null);
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [fullScreenQr, setFullScreenQr] = useState(false);
+  const [remainingSec, setRemainingSec] = useState<number | null>(null);
 
-  // Add latecomer search
-  const [lateQuery, setLateQuery] = useState('');
-  const [lateResults, setLateResults] = useState<any[]>([]);
+  // Start modal
+  const [startOpen, setStartOpen] = useState(false);
+  const [startDuration, setStartDuration] = useState(20);
+  const [busy, setBusy] = useState(false);
 
-  const loadSession = useCallback(async () => {
-    const res = await fetch(`/api/admin/sessions/${sessionId}`);
-    const data = await res.json();
-    if (!res.ok) { setError(data.error || 'Failed to load session'); return; }
-    setSession(data.session);
-    setJoinDisplay(data.joinDisplay);
-    setParticipants(data.participants || []);
-    setCounts(data.counts || { waiting: 0, approved: 0, rejected: 0, active: 0 });
-  }, [sessionId]);
+  // Cancel modal
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/admin/sessions/${id}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not load session.');
+      setData(json);
+      setError(null);
+      if (json.session?.duration_minutes) {
+        setStartDuration((prev) => (prev === 20 && !startOpen ? json.session.duration_minutes : prev));
+      }
+    } catch (e: any) {
+      setError(e.message || 'Could not load session.');
+    } finally {
+      setLoading(false);
+    }
+  }, [id, startOpen]);
 
   useEffect(() => {
-    loadSession();
-    const timer = setInterval(loadSession, 3000);
+    load();
+    const timer = setInterval(load, 4000);
     return () => clearInterval(timer);
-  }, [loadSession]);
+  }, [load]);
 
-  async function postAction(payload: Record<string, any>) {
-    setError(null);
-    const res = await fetch(`/api/admin/sessions/${sessionId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) { setError(data.error || 'Action failed'); return; }
-    if (payload.action === 'start' && data.result?.skipped_participants?.length > 0) {
-      setSkippedNotice(`${data.result.skipped_participants.length} approved participant(s) were skipped at Start due to eligibility re-check.`);
+  useEffect(() => {
+    const exp = data?.joinDisplay?.expiresAt;
+    if (!exp) {
+      setRemainingSec(null);
+      return;
     }
-    loadSession();
+    const tick = () => setRemainingSec(Math.max(0, Math.floor((new Date(exp).getTime() - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [data?.joinDisplay?.expiresAt]);
+
+  async function copyCode() {
+    const code = data?.joinDisplay?.sessionCode;
+    if (!code) return;
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    toast('Session code copied.', 'info');
+    setTimeout(() => setCopied(false), 2000);
   }
 
-  async function searchLatecomers(q: string) {
-    setLateQuery(q);
-    if (q.trim().length < 2) { setLateResults([]); return; }
-    const res = await fetch(`/api/admin/employees?search=${encodeURIComponent(q)}&status=active&pageSize=10`);
-    const data = await res.json();
-    setLateResults(data.employees || []);
+  async function handleStart() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/sessions/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'start', durationMinutes: Number(startDuration) }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not start exam.');
+      setStartOpen(false);
+      toast('Exam started.', 'success');
+      router.push(`/admin/monitoring/${id}`);
+    } catch (e: any) {
+      toast(e.message || 'Could not start exam.', 'error');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (!session) return <div className="p-6 text-sm text-slate-500">{error || 'Loading session...'}</div>;
+  async function handleCancel() {
+    if (cancelReason.trim().length < 5) {
+      toast('Enter a reason of at least 5 characters.', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/sessions/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', reason: cancelReason.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not cancel session.');
+      setCancelOpen(false);
+      toast('Session cancelled.', 'info');
+      await load();
+    } catch (e: any) {
+      toast(e.message || 'Could not cancel session.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  if (fullscreenQr && joinDisplay) {
+  if (loading && !data) {
     return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 p-8 text-white">
-        <button onClick={() => setFullscreenQr(false)} className="absolute right-6 top-6 rounded border border-white/30 px-4 py-2 text-sm hover:bg-white/10">
-          Exit Full Screen
-        </button>
-        <h1 className="mb-2 text-4xl font-bold">{session.exam_name}</h1>
-        <p className="mb-8 text-lg text-slate-300">Scan the QR code with your phone to join</p>
-        <img src={joinDisplay.qrDataUrl} alt="Session QR" className="h-80 w-80 rounded-2xl bg-white p-4 shadow-2xl" />
-        <div className="mt-8 text-center">
-          <div className="text-sm uppercase tracking-widest text-slate-400">Fallback Session Code</div>
-          <div className="mt-1 font-mono text-6xl font-bold tracking-[0.25em] text-amber-400">{joinDisplay.sessionCode}</div>
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Skeleton className="h-96" />
+          <Skeleton className="h-96" />
         </div>
-        <div className="mt-8 flex gap-10 text-xl">
-          <span>Waiting: <strong>{counts.waiting}</strong></span>
-          <span>Approved: <strong className="text-emerald-400">{counts.approved}</strong></span>
+      </div>
+    );
+  }
+
+  if (error && !data) {
+    return <ErrorState title="Could not load session" description={error} onRetry={load} />;
+  }
+
+  const session = data.session;
+  const counts = data.counts;
+  const joinDisplay = data.joinDisplay;
+
+  if (fullScreenQr && joinDisplay) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-navy-projector p-8 text-white">
+        <button
+          type="button"
+          onClick={() => setFullScreenQr(false)}
+          className="absolute right-6 top-6 inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2 text-body-desktop font-medium text-white hover:bg-white/20"
+        >
+          <Minimize2 className="h-4 w-4" /> Exit full screen
+        </button>
+        <p className="text-section text-white/80">{session.exam_name}</p>
+        <h1 className="mt-1 text-3xl font-semibold text-white">Scan to join the exam</h1>
+        <div className="mt-8 rounded-3xl bg-white p-6">
+          <img src={joinDisplay.qrDataUrl} alt="Session join QR code" className="h-80 w-80" />
+        </div>
+        <div className="mt-6 text-center">
+          <p className="text-caption text-white/70">Or enter session code</p>
+          <p className="mt-1 font-mono text-5xl font-bold tracking-[0.25em] tabular-nums text-white">
+            {joinDisplay.sessionCode}
+          </p>
         </div>
       </div>
     );
@@ -91,184 +169,195 @@ export default function SessionDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href="/admin/sessions" className="text-xs text-slate-500 hover:underline">&larr; Back to Sessions</Link>
-          <h1 className="text-2xl font-semibold text-navy">{session.name}</h1>
-          <p className="text-xs text-slate-500">
-            {session.exam_name} · {session.questions_per_attempt} Q · {session.duration_minutes} min · Pass {session.passing_percentage}% · Status: <strong className="uppercase">{session.status}</strong>
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="text-caption text-slate-500">
+            <Link href="/admin/sessions" className="hover:underline">Live examination</Link> / {session.exam_name}
+          </div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-page text-slate-900">{session.exam_name}</h1>
+            <Pill status={session.status} />
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {(session.status === 'in_progress' || session.status === 'completed') && (
+            <>
+              <Link href={`/admin/monitoring/${id}`}>
+                <Button variant="secondary">Monitoring</Button>
+              </Link>
+              <Link href={`/admin/live/${id}`}>
+                <Button>
+                  <Monitor className="h-4 w-4" /> Open projector
+                </Button>
+              </Link>
+            </>
+          )}
           {session.status === 'ready' && (
-            <button
-              onClick={() => { setStartDuration(String(session.duration_minutes)); setStartModalOpen(true); }}
-              disabled={counts.approved === 0}
-              className="rounded bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-40"
-            >
-              Start Exam ({counts.approved})
-            </button>
-          )}
-          {session.status === 'ready' && joinDisplay && (
-            <button onClick={() => setFullscreenQr(true)} className="rounded border border-navy px-3 py-2 text-sm font-medium text-navy">Full-Screen QR</button>
-          )}
-          {['in_progress', 'completed'].includes(session.status) && (
-            <Link href={`/admin/live/${sessionId}`} className="rounded bg-navy px-3 py-2 text-sm font-medium text-white">Big Screen</Link>
-          )}
-          {session.status === 'in_progress' && (
-            <button
-              onClick={() => { if (confirm('Close session now? Remaining in-progress attempts will be auto-submitted.')) postAction({ action: 'close' }); }}
-              className="rounded border border-amber-400 px-3 py-2 text-sm text-amber-800 hover:bg-amber-50"
-            >
-              Close Session
-            </button>
-          )}
-          {['ready', 'in_progress'].includes(session.status) && (
-            <button
-              onClick={() => {
-                const reason = prompt('Enter reason to cancel this session:');
-                if (reason && reason.trim()) postAction({ action: 'cancel', reason: reason.trim() });
-              }}
-              className="rounded border border-red-300 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
-            >
-              Cancel Session
-            </button>
+            <>
+              <Button variant="danger" onClick={() => setCancelOpen(true)}>Cancel session</Button>
+              <Button
+                onClick={() => {
+                  setStartDuration(session.duration_minutes);
+                  setStartOpen(true);
+                }}
+                disabled={counts.approved === 0}
+              >
+                Start exam
+              </Button>
+            </>
           )}
         </div>
       </div>
 
-      {error && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-      {skippedNotice && <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{skippedNotice}</div>}
-
-      {session.status === 'ready' && joinDisplay && (
-        <div className="grid gap-6 rounded-lg border bg-white p-6 md:grid-cols-2">
-          <div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4">
-            <img src={joinDisplay.qrDataUrl} alt="Session QR" className="h-56 w-56 rounded bg-white p-2 shadow" />
-            <div className="mt-3 text-xs text-slate-500">Session Code</div>
-            <div className="font-mono text-3xl font-bold tracking-widest text-navy">{joinDisplay.sessionCode}</div>
-          </div>
-          <div className="flex flex-col justify-between space-y-4">
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-lg bg-amber-50 p-3"><div className="text-2xl font-bold text-amber-700">{counts.waiting}</div><div className="text-xs text-amber-800">Waiting</div></div>
-              <div className="rounded-lg bg-emerald-50 p-3"><div className="text-2xl font-bold text-emerald-700">{counts.approved}</div><div className="text-xs text-emerald-800">Approved</div></div>
-              <div className="rounded-lg bg-slate-100 p-3"><div className="text-2xl font-bold text-slate-700">{counts.rejected}</div><div className="text-xs text-slate-600">Rejected</div></div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="flex flex-col items-center justify-center space-y-5 text-center">
+          {session.status === 'ready' && joinDisplay ? (
+            <>
+              <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+                <img src={joinDisplay.qrDataUrl} alt="Session join QR code" className="h-80 w-80" />
+              </div>
+              <div className="space-y-2">
+                <p className="text-caption text-slate-500">Session code</p>
+                <div className="flex items-center justify-center gap-3">
+                  <span className="font-mono text-3xl font-bold tracking-[0.2em] tabular-nums text-navy">
+                    {joinDisplay.sessionCode}
+                  </span>
+                  <Button variant="secondary" size="sm" onClick={copyCode}>
+                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    {copied ? 'Copied' : 'Copy'}
+                  </Button>
+                </div>
+              </div>
+              <Button variant="secondary" onClick={() => setFullScreenQr(true)}>
+                <Maximize2 className="h-4 w-4" /> Open full screen
+              </Button>
+            </>
+          ) : (
+            <div className="py-12 space-y-2">
+              <Pill status={session.status} />
+              <p className="text-card text-slate-900">
+                {session.status === 'in_progress'
+                  ? 'Exam is in progress'
+                  : session.status === 'completed'
+                  ? 'Exam completed'
+                  : 'Joining is closed'}
+              </p>
+              <p className="text-body-desktop text-slate-500">
+                The QR code and session code have been purged.
+              </p>
             </div>
-            <div className="space-y-2 rounded border p-3">
-              <div className="text-xs font-medium text-slate-700">Add Latecomer (search active employees)</div>
-              <input value={lateQuery} onChange={(e) => searchLatecomers(e.target.value)} placeholder="Name or mobile..." className="w-full rounded border px-3 py-1.5 text-sm" />
-              {lateResults.length > 0 && (
-                <div className="max-h-32 space-y-1 overflow-y-auto pt-1 text-xs">
-                  {lateResults.map((emp) => (
-                    <div key={emp.id} className="flex items-center justify-between rounded bg-slate-50 px-2 py-1">
-                      <span>{emp.full_name} ({emp.department_name}) · {emp.masked_mobile}</span>
-                      <button onClick={() => { postAction({ action: 'add_latecomer', employeeId: emp.id }); setLateQuery(''); setLateResults([]); }} className="font-medium text-navy hover:underline">Add</button>
-                    </div>
-                  ))}
+          )}
+        </Card>
+
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <MetricTile label="Joined" value={counts.waiting + counts.approved} />
+            <MetricTile label="Waiting" value={counts.waiting} />
+            <MetricTile label="Approved" value={counts.approved} />
+          </div>
+
+          <Card className="space-y-3">
+            <h2 className="text-card text-slate-900">Session details</h2>
+            <dl className="grid grid-cols-2 gap-3 text-body-desktop">
+              <div>
+                <dt className="text-caption text-slate-500">Questions</dt>
+                <dd className="font-semibold tabular-nums text-slate-900">{session.questions_per_attempt}</dd>
+              </div>
+              <div>
+                <dt className="text-caption text-slate-500">Duration</dt>
+                <dd className="font-semibold tabular-nums text-slate-900">{session.duration_minutes} minutes</dd>
+              </div>
+              <div>
+                <dt className="text-caption text-slate-500">Passing score</dt>
+                <dd className="font-semibold tabular-nums text-slate-900">{session.passing_percentage}%</dd>
+              </div>
+              {remainingSec !== null && (
+                <div>
+                  <dt className="text-caption text-slate-500">Join expiry</dt>
+                  <dd className="font-mono font-semibold tabular-nums text-slate-900">{formatElapsed(remainingSec)}</dd>
                 </div>
               )}
-            </div>
-          </div>
-        </div>
-      )}
+            </dl>
+          </Card>
 
-      <div className="rounded-lg border bg-white">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="font-semibold text-navy">Live Participants ({participants.length})</h2>
-          {session.status === 'ready' && counts.waiting > 0 && (
-            <button
-              onClick={() => { if (confirm(`Approve all ${counts.waiting} waiting participants?`)) postAction({ action: 'approve_all' }); }}
-              className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
-            >
-              Approve All ({counts.waiting})
-            </button>
+          {session.status === 'ready' && (
+            <Link href={`/admin/sessions/${id}/approvals`} className="block">
+              <Card className="flex items-center justify-between transition-colors hover:bg-slate-50">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy/10 text-navy">
+                    <Users className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="text-card text-slate-900">Approve participants</div>
+                    <div className="text-caption text-slate-500">
+                      {counts.waiting} waiting, {counts.approved} approved
+                    </div>
+                  </div>
+                </div>
+                <Button size="sm">Open approvals</Button>
+              </Card>
+            </Link>
           )}
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b bg-slate-50 text-xs uppercase text-slate-600">
-              <tr>
-                <th className="px-4 py-2.5">Name</th>
-                <th className="px-4 py-2.5">Department</th>
-                <th className="px-4 py-2.5">Mobile</th>
-                <th className="px-4 py-2.5">Joined</th>
-                <th className="px-4 py-2.5">Status</th>
-                {session.status !== 'ready' && <th className="px-4 py-2.5">Progress</th>}
-                <th className="px-4 py-2.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {participants.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Waiting for employees to scan QR...</td></tr>
-              ) : participants.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{p.full_name}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{p.department_name}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{p.mobile_number}</td>
-                  <td className="px-4 py-2.5 text-xs text-slate-500">{p.joined_at ? new Date(p.joined_at).toLocaleTimeString('en-IN') : '—'}</td>
-                  <td className="px-4 py-2.5">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.display_status === 'disconnected' ? 'bg-red-100 text-red-700' : 'bg-slate-100'}`}>
-                      {p.display_status || p.status}
-                    </span>
-                    {p.rejection_reason && <span className="ml-2 text-xs text-red-600">({p.rejection_reason})</span>}
-                  </td>
-                  {session.status !== 'ready' && (
-                    <td className="px-4 py-2.5 text-xs text-slate-600">
-                      {p.current_question_order ? `Q ${p.current_question_order} of ${session.questions_per_attempt} (${p.answered_count ?? 0} ans)` : '—'}
-                    </td>
-                  )}
-                  <td className="space-x-2 px-4 py-2.5 text-right">
-                    {session.status === 'ready' && p.status === 'waiting' && (
-                      <button onClick={() => postAction({ action: 'approve', participantId: p.id })} className="font-medium text-emerald-700 hover:underline">Approve</button>
-                    )}
-                    {session.status === 'ready' && ['waiting', 'approved'].includes(p.status) && (
-                      <button
-                        onClick={() => {
-                          const reason = prompt(`Reason for rejecting ${p.full_name}:`);
-                          if (reason && reason.trim()) postAction({ action: 'reject', participantId: p.id, reason: reason.trim() });
-                        }}
-                        className="text-red-600 hover:underline"
-                      >
-                        Reject
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
 
-      {startModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-navy">Confirm Start Exam</h2>
-            <div className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
-              <div>Exam: <strong>{session.exam_name}</strong></div>
-              <div>Questions per attempt: <strong>{session.questions_per_attempt}</strong></div>
-              <div>Passing percentage: <strong>{session.passing_percentage}%</strong></div>
-              <div>Approved participants: <strong className="text-emerald-700">{counts.approved}</strong></div>
-              <div>Waiting (excluded at Start): <strong className="text-amber-700">{counts.waiting}</strong></div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Duration (minutes)</label>
-              <input type="number" min={1} max={300} value={startDuration} onChange={(e) => setStartDuration(e.target.value)} className="mt-1 w-full rounded border px-3 py-2 text-sm" />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setStartModalOpen(false)} className="rounded border px-4 py-2 text-sm">Cancel</button>
-              <button
-                onClick={async () => {
-                  setStartModalOpen(false);
-                  await postAction({ action: 'start', durationMinutes: Number(startDuration) });
-                }}
-                className="rounded bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-              >
-                Start Now
-              </button>
-            </div>
-          </div>
+      <Dialog
+        open={startOpen}
+        onClose={() => setStartOpen(false)}
+        title="Start exam"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setStartOpen(false)} disabled={busy}>Cancel</Button>
+            <Button onClick={handleStart} loading={busy}>Confirm and start</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-body-desktop text-slate-600">
+            Joining will close immediately and the server timer will start for all approved participants.
+          </p>
+          <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-body-desktop">
+            <div><dt className="text-caption text-slate-500">Exam</dt><dd className="font-medium text-slate-900">{session.exam_name}</dd></div>
+            <div><dt className="text-caption text-slate-500">Questions</dt><dd className="font-semibold tabular-nums">{session.questions_per_attempt}</dd></div>
+            <div><dt className="text-caption text-slate-500">Passing %</dt><dd className="font-semibold tabular-nums">{session.passing_percentage}%</dd></div>
+            <div><dt className="text-caption text-slate-500">Approved</dt><dd className="font-semibold tabular-nums text-emerald-700">{counts.approved}</dd></div>
+            <div><dt className="text-caption text-slate-500">Waiting (excluded)</dt><dd className="font-semibold tabular-nums text-amber-700">{counts.waiting}</dd></div>
+          </dl>
+          <Input
+            label="Duration (minutes)"
+            type="number"
+            min={1}
+            max={180}
+            value={startDuration}
+            onChange={(e) => setStartDuration(Number(e.target.value))}
+          />
         </div>
-      )}
+      </Dialog>
+
+      <Dialog
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        title="Cancel session"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCancelOpen(false)} disabled={busy}>Keep session</Button>
+            <Button variant="danger" onClick={handleCancel} loading={busy}>Cancel session</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-body-desktop text-slate-600">
+            Cancelling expires the QR code and closes this session. Enter a reason for the audit log.
+          </p>
+          <Input
+            label="Reason"
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            placeholder="e.g. Room rescheduled"
+            required
+          />
+        </div>
+      </Dialog>
     </div>
   );
 }

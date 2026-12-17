@@ -14,12 +14,14 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  action,
   icon,
 }: {
   title: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  action?: ReactNode;
   icon?: ReactNode;
 }) {
   return (
@@ -27,11 +29,13 @@ export function EmptyState({
       {icon && <div className="mb-3 text-slate-400">{icon}</div>}
       <h3 className="text-base font-semibold text-slate-900">{title}</h3>
       <p className="mt-1 max-w-sm text-sm text-slate-500">{description}</p>
-      {actionLabel && onAction && (
+      {action ? (
+        <div className="mt-5">{action}</div>
+      ) : actionLabel && onAction ? (
         <div className="mt-5">
           <Button onClick={onAction}>{actionLabel}</Button>
         </div>
-      )}
+      ) : null}
     </Card>
   );
 }

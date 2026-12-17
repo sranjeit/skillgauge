@@ -1,155 +1,131 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Pill } from '@/components/ui/Pill';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
+import { formatDateTimeIST } from '@/lib/format';
 
-interface Exam { id: string; name: string; is_active: boolean; questions_per_attempt: number; active_question_count: number; duration_minutes: number }
-interface SessionItem {
-  id: string; name: string; exam_name: string; status: string;
-  questions_per_attempt: number; duration_minutes: number; passing_percentage: number;
-  created_at: string; counts: { waiting: number; approved: number; active: number };
+interface SessionRow {
+  id: string;
+  exam_name: string;
+  status: 'ready' | 'in_progress' | 'completed' | 'cancelled';
+  questions_per_attempt: number;
+  duration_minutes: number;
+  passing_percentage: number;
+  created_at: string;
 }
 
-export default function SessionsPage() {
-  const router = useRouter();
-  const [sessions, setSessions] = useState<SessionItem[]>([]);
-  const [exams, setExams] = useState<Exam[]>([]);
+export default function SessionsListPage() {
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [examId, setExamId] = useState('');
-  const [name, setName] = useState('');
-  const [duration, setDuration] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  async function loadAll() {
+  const load = useCallback(async () => {
     setLoading(true);
-    const [sRes, eRes] = await Promise.all([fetch('/api/admin/sessions'), fetch('/api/admin/exams')]);
-    const sData = await sRes.json();
-    const eData = await eRes.json();
-    setSessions(sData.sessions || []);
-    const eligible = (eData.exams || []).filter((ex: Exam) => ex.is_active && ex.active_question_count >= ex.questions_per_attempt);
-    setExams(eligible);
-    if (eligible.length > 0 && !examId) {
-      setExamId(eligible[0].id);
-      setDuration(String(eligible[0].duration_minutes));
-    }
-    setLoading(false);
-  }
-
-  useEffect(() => { loadAll(); }, []);
-
-  async function createSession(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true); setErr(null);
+    setError(null);
     try {
-      const res = await fetch('/api/admin/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ exam_id: examId, ...(name.trim() ? { name: name.trim() } : {}), ...(duration ? { duration_minutes: Number(duration) } : {}) }),
-      });
+      const res = await fetch('/api/admin/sessions');
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to create session');
-      setModalOpen(false);
-      router.push(`/admin/sessions/${data.session.id}`);
+      if (!res.ok) throw new Error(data.error || 'Could not load sessions.');
+      setSessions(data.sessions || []);
     } catch (e: any) {
-      setErr(e.message);
+      setError(e.message || 'Could not load sessions.');
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-navy">Exam Sessions</h1>
-          <p className="text-sm text-slate-500">Create a conference-room session to display QR and approve participants.</p>
+          <h1 className="text-page text-slate-900">Live examination sessions</h1>
+          <p className="mt-1 text-body-desktop text-slate-500">
+            Open a ready session to display the QR code and approve participants, or open the projector screen.
+          </p>
         </div>
-        <button onClick={() => { setErr(null); setModalOpen(true); }} className="rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-dark">
-          + New Session
-        </button>
+        <Link href="/admin/exam-setup">
+          <Button>Create session</Button>
+        </Link>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b bg-slate-50 text-xs uppercase text-slate-600">
-            <tr>
-              <th className="px-4 py-3">Session</th>
-              <th className="px-4 py-3">Exam</th>
-              <th className="px-4 py-3">Rules</th>
-              <th className="px-4 py-3">Participants</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Open</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {loading ? (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
-            ) : sessions.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">No sessions created yet.</td></tr>
-            ) : sessions.map((s) => (
-              <tr key={s.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 font-medium text-slate-900">{s.name}</td>
-                <td className="px-4 py-3 text-slate-600">{s.exam_name}</td>
-                <td className="px-4 py-3 text-xs text-slate-600">{s.questions_per_attempt} Q · {s.duration_minutes} min · Pass {s.passing_percentage}%</td>
-                <td className="px-4 py-3 text-xs text-slate-600">Waiting {s.counts.waiting} · Approved {s.counts.approved} · Active {s.counts.active}</td>
-                <td className="px-4 py-3">
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium uppercase">{s.status}</span>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <Link href={`/admin/sessions/${s.id}`} className="font-medium text-navy hover:underline">Manage</Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <form onSubmit={createSession} className="w-full max-w-md space-y-4 rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-navy">Create Session</h2>
-            {err && <div className="rounded bg-red-50 p-2 text-sm text-red-700">{err}</div>}
-            {exams.length === 0 ? (
-              <p className="text-sm text-amber-700">No active exam has enough active questions yet. Add questions under Exams first.</p>
-            ) : (
-              <>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Select Active Exam *</label>
-                  <select
-                    value={examId}
-                    onChange={(e) => {
-                      setExamId(e.target.value);
-                      const found = exams.find((x) => x.id === e.target.value);
-                      if (found) setDuration(String(found.duration_minutes));
-                    }}
-                    className="mt-1 w-full rounded border px-3 py-2 text-sm"
-                  >
-                    {exams.map((ex) => (
-                      <option key={ex.id} value={ex.id}>{ex.name} ({ex.active_question_count} Qs)</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Session Label (optional)</label>
-                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Auto-generated if blank" className="mt-1 w-full rounded border px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Duration (minutes)</label>
-                  <input type="number" min={1} max={300} value={duration} onChange={(e) => setDuration(e.target.value)} required className="mt-1 w-full rounded border px-3 py-2 text-sm" />
-                </div>
-              </>
-            )}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setModalOpen(false)} className="rounded border px-4 py-2 text-sm">Cancel</button>
-              {exams.length > 0 && (
-                <button type="submit" disabled={saving} className="rounded bg-navy px-4 py-2 text-sm font-medium text-white">{saving ? 'Creating...' : 'Create Ready Session'}</button>
-              )}
-            </div>
-          </form>
-        </div>
+      {loading ? (
+        <Card className="space-y-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </Card>
+      ) : error ? (
+        <ErrorState title="Could not load sessions" description={error} onRetry={load} />
+      ) : sessions.length === 0 ? (
+        <EmptyState
+          title="No sessions yet"
+          description="Create a session to generate a QR code for the conference room."
+          action={
+            <Link href="/admin/exam-setup">
+              <Button>Create session</Button>
+            </Link>
+          }
+        />
+      ) : (
+        <Card padding="none" className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-body-desktop">
+              <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">Exam</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Questions</th>
+                  <th className="px-4 py-3 text-right">Duration</th>
+                  <th className="px-4 py-3">Created</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sessions.map((s, idx) => (
+                  <tr key={s.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                    <td className="px-4 py-3 font-medium text-slate-900">{s.exam_name}</td>
+                    <td className="px-4 py-3"><Pill status={s.status} /></td>
+                    <td className="px-4 py-3 text-right tabular-nums text-slate-700">{s.questions_per_attempt}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-slate-700">{s.duration_minutes} min</td>
+                    <td className="px-4 py-3 text-caption tabular-nums text-slate-500">{formatDateTimeIST(s.created_at)}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-2">
+                        {s.status === 'ready' && (
+                          <Link href={`/admin/sessions/${s.id}/approvals`}>
+                            <Button variant="secondary" size="sm">Approvals</Button>
+                          </Link>
+                        )}
+                        {(s.status === 'in_progress' || s.status === 'completed') && (
+                          <>
+                            <Link href={`/admin/monitoring/${s.id}`}>
+                              <Button variant="secondary" size="sm">Monitor</Button>
+                            </Link>
+                            <Link href={`/admin/live/${s.id}`}>
+                              <Button size="sm">Projector</Button>
+                            </Link>
+                          </>
+                        )}
+                        <Link href={`/admin/sessions/${s.id}`}>
+                          <Button variant={s.status === 'ready' ? 'primary' : 'ghost'} size="sm">
+                            {s.status === 'ready' ? 'Open ready screen' : 'Details'}
+                          </Button>
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
     </div>
   );

@@ -53,6 +53,7 @@ export async function GET() {
       }
       return {
         id: r.id,
+        attempt_id: r.attempt_id,
         exam_id: r.exam_id,
         exam_name: name,
         score_percentage: score,

@@ -3,15 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { Trophy } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { getTimerBand } from '@/lib/exam';
-
-function fmtTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-}
+import { Logo } from '@/components/ui/Logo';
+import { formatElapsed } from '@/lib/format';
 
 export default function BigScreenPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -22,26 +18,35 @@ export default function BigScreenPage() {
   const offsetMsRef = useRef(0);
 
   const loadData = useCallback(async () => {
-    const res = await fetch(`/api/admin/sessions/${sessionId}/leaderboard`);
-    const json = await res.json();
-    if (!res.ok) { setError(json.error || 'Failed to load leaderboard'); return; }
-    if (json.mode === 'live' && json.leaderboard?.server_now) {
-      offsetMsRef.current = new Date(json.leaderboard.server_now).getTime() - Date.now();
+    try {
+      const res = await fetch(`/api/admin/sessions/${sessionId}/leaderboard`);
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || 'Could not load live screen.');
+        return;
+      }
+      if (json.mode === 'live' && json.leaderboard?.server_now) {
+        offsetMsRef.current = new Date(json.leaderboard.server_now).getTime() - Date.now();
+      }
+      setError(null);
+      setData(json);
+    } catch {
+      setError('Connection interrupted. Retrying automatically.');
     }
-    setData(json);
   }, [sessionId]);
 
   useEffect(() => {
     loadData();
     const poll = setInterval(loadData, 4000);
 
-    // Optional Realtime broadcast listener for PII-free "state_changed" pings
     let channel: any = null;
     try {
       const supabase = createSupabaseBrowserClient();
       channel = supabase
         .channel(`session:${sessionId}:ping`)
-        .on('broadcast', { event: 'state_changed' }, () => { loadData(); })
+        .on('broadcast', { event: 'state_changed' }, () => {
+          loadData();
+        })
         .subscribe();
     } catch {
       // Polling fallback handles updates
@@ -62,60 +67,76 @@ export default function BigScreenPage() {
     return () => clearInterval(t);
   }, [data]);
 
-  const bg = darkMode ? 'bg-slate-950 text-white' : 'bg-white text-slate-950';
-  const cardBg = darkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200';
-  const muted = darkMode ? 'text-slate-400' : 'text-slate-500';
+  const bg = darkMode ? 'bg-navy-projector text-white' : 'bg-slate-50 text-slate-900';
+  const cardBg = darkMode ? 'bg-navy/70 ring-1 ring-white/10' : 'bg-white ring-1 ring-slate-200';
+  const muted = darkMode ? 'text-slate-300' : 'text-slate-600';
+  const btnCls = darkMode
+    ? 'rounded-xl bg-white/10 px-4 py-2 text-body-desktop font-medium text-white hover:bg-white/20 transition-colors'
+    : 'rounded-xl bg-white px-4 py-2 text-body-desktop font-medium text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 transition-colors';
 
   if (!data) {
-    return <div className={`fixed inset-0 z-50 flex items-center justify-center text-xl ${bg}`}>{error || 'Loading live screen...'}</div>;
+    return (
+      <div className={`fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 p-8 ${bg}`}>
+        <Logo variant={darkMode ? 'white' : 'navy'} />
+        <p className={`text-section ${muted}`}>{error || 'Loading live screen...'}</p>
+      </div>
+    );
   }
 
   if (data.mode === 'summary') {
     const s = data.summary;
     const holders = (s.all_time_best?.holders || []).join(', ');
     return (
-      <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-10 ${bg}`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <div className={`text-sm font-semibold uppercase tracking-widest ${muted}`}>Session Completed</div>
-            <h1 className="text-4xl font-bold">{s.session_name}</h1>
+      <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-10 transition-opacity duration-200 ${bg}`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className={`text-body-desktop font-medium ${muted}`}>Session completed</p>
+            <h1 className="text-4xl font-semibold">{s.session_name}</h1>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => setDarkMode(!darkMode)} className="rounded-lg border px-4 py-2 text-sm">
-              {darkMode ? 'Light Theme' : 'Dark Theme'}
+            <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
+              {darkMode ? 'Light theme' : 'Dark theme'}
             </button>
-            <Link href={`/admin/sessions/${sessionId}`} className="rounded-lg border px-4 py-2 text-sm">Back to Session</Link>
+            <Link href={`/admin/sessions/${sessionId}`} className={btnCls}>
+              Back to session
+            </Link>
           </div>
         </div>
 
         <div className="my-auto grid gap-6 py-8 md:grid-cols-2 lg:grid-cols-4">
-          <div className={`rounded-2xl border p-8 ${cardBg}`}>
-            <div className={`text-sm uppercase tracking-wider ${muted}`}>Top Scorer</div>
+          <div className={`rounded-2xl p-8 md:col-span-2 lg:col-span-1 ${cardBg}`}>
+            <div className={`flex items-center gap-2 text-body-desktop font-medium ${muted}`}>
+              <Trophy className="h-5 w-5 text-amber-400" /> Top scorer
+            </div>
             {s.top_scorers?.length > 0 ? (
-              <div className="mt-3 space-y-1">
+              <div className="mt-4 space-y-2">
                 {s.top_scorers.map((t: any, idx: number) => (
                   <div key={idx}>
-                    <div className="text-3xl font-bold text-emerald-500">{t.full_name}</div>
-                    <div className="text-5xl font-extrabold">{t.score_percentage}%</div>
+                    <div className="text-3xl font-semibold text-emerald-400">{t.full_name}</div>
+                    <div className="text-5xl font-bold tabular-nums">{t.score_percentage}%</div>
                   </div>
                 ))}
               </div>
-            ) : <div className="mt-3 text-3xl font-bold">—</div>}
+            ) : (
+              <div className="mt-4 text-3xl font-semibold">—</div>
+            )}
           </div>
 
-          <div className={`rounded-2xl border p-8 ${cardBg}`}>
-            <div className={`text-sm uppercase tracking-wider ${muted}`}>Participants</div>
-            <div className="mt-4 text-6xl font-extrabold">{s.participant_count}</div>
+          <div className={`rounded-2xl p-8 ${cardBg}`}>
+            <div className={`text-body-desktop font-medium ${muted}`}>Participants</div>
+            <div className="mt-4 text-6xl font-bold tabular-nums">{s.participant_count}</div>
           </div>
 
-          <div className={`rounded-2xl border p-8 ${cardBg}`}>
-            <div className={`text-sm uppercase tracking-wider ${muted}`}>Session Average</div>
-            <div className="mt-4 text-6xl font-extrabold">{s.average_score !== null ? `${s.average_score}%` : '—'}</div>
+          <div className={`rounded-2xl p-8 ${cardBg}`}>
+            <div className={`text-body-desktop font-medium ${muted}`}>Session average</div>
+            <div className="mt-4 text-6xl font-bold tabular-nums">
+              {s.average_score !== null ? `${s.average_score}%` : '—'}
+            </div>
           </div>
 
-          <div className={`rounded-2xl border p-8 ${cardBg}`}>
-            <div className={`text-sm uppercase tracking-wider ${muted}`}>All-Time Best</div>
-            <div className="mt-3 text-5xl font-extrabold text-amber-500">
+          <div className={`rounded-2xl p-8 ${cardBg}`}>
+            <div className={`text-body-desktop font-medium ${muted}`}>All-time best</div>
+            <div className="mt-4 text-5xl font-bold tabular-nums text-amber-400">
               {s.all_time_best?.score_percentage !== null && s.all_time_best?.score_percentage !== undefined
                 ? `${s.all_time_best.score_percentage}%`
                 : '—'}
@@ -124,7 +145,10 @@ export default function BigScreenPage() {
           </div>
         </div>
 
-        <div className={`text-center text-xs ${muted}`}>SkillGauge Live Assessment</div>
+        <div className="flex items-center justify-between">
+          <Logo variant={darkMode ? 'white' : 'navy'} />
+          <span className={`text-caption ${muted}`}>Live room assessment</span>
+        </div>
       </div>
     );
   }
@@ -132,64 +156,79 @@ export default function BigScreenPage() {
   const lb = data.leaderboard;
   const band = getTimerBand(elapsedSec, lb.duration_minutes || 20);
   const timerColor =
-    band === 'red' ? 'text-red-500' : band === 'amber' ? 'text-amber-400' : 'text-emerald-500';
+    band === 'red'
+      ? darkMode ? 'text-red-400' : 'text-red-600'
+      : band === 'amber'
+      ? darkMode ? 'text-amber-300' : 'text-amber-600'
+      : darkMode ? 'text-emerald-400' : 'text-emerald-600';
   const topParticipants: { rank: number; display_key: string; full_name: string; score_percentage: number }[] =
     lb.top_participants || [];
   const unlabelledCount: number = lb.unlabelled_bar_count || 0;
 
   return (
     <div className={`fixed inset-0 z-50 flex flex-col overflow-y-auto p-8 ${bg}`}>
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/30 pb-5">
-        <div>
-          <div className={`text-xs font-semibold uppercase tracking-widest ${muted}`}>Live Examination</div>
-          <h1 className="text-3xl font-bold">{lb.session_name}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="space-y-1">
+          <p className={`text-caption font-medium ${muted}`}>Live examination</p>
+          <h1 className="text-3xl font-semibold">{lb.session_name}</h1>
         </div>
 
         <div className="flex items-center gap-6">
           <div className="text-right">
-            <div className={`text-xs uppercase ${muted}`}>Elapsed / {lb.duration_minutes}m</div>
-            <div className={`font-mono text-5xl font-extrabold ${timerColor}`}>{fmtTime(elapsedSec)}</div>
+            <div className={`text-caption ${muted}`}>Elapsed / {lb.duration_minutes} min</div>
+            <div className={`font-mono text-5xl font-bold tabular-nums transition-colors duration-200 ${timerColor}`}>
+              {formatElapsed(elapsedSec)}
+            </div>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <button onClick={() => setDarkMode(!darkMode)} className="rounded border px-3 py-1.5 text-xs">
-              {darkMode ? 'Light Mode' : 'Dark Mode'}
+          <div className="flex flex-col gap-2">
+            <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
+              {darkMode ? 'Light mode' : 'Dark mode'}
             </button>
-            <Link href={`/admin/sessions/${sessionId}`} className="rounded border px-3 py-1.5 text-center text-xs">Exit</Link>
+            <Link href={`/admin/sessions/${sessionId}`} className={`${btnCls} text-center`}>
+              Exit
+            </Link>
           </div>
         </div>
       </div>
 
       <div className="my-6 grid grid-cols-3 gap-4">
-        <div className={`rounded-xl border p-5 ${cardBg}`}>
-          <div className={`text-xs uppercase ${muted}`}>Participants</div>
-          <div className="mt-1 text-4xl font-extrabold">{lb.approved_count}</div>
+        <div className={`rounded-2xl p-5 ${cardBg}`}>
+          <div className={`text-caption font-medium ${muted}`}>Participants</div>
+          <div className="mt-1 text-4xl font-bold tabular-nums">{lb.approved_count}</div>
         </div>
-        <div className={`rounded-xl border p-5 ${cardBg}`}>
-          <div className={`text-xs uppercase ${muted}`}>Live Average</div>
-          <div className="mt-1 text-4xl font-extrabold">{lb.average_score !== null ? `${lb.average_score}%` : '—'}</div>
+        <div className={`rounded-2xl p-5 ${cardBg}`}>
+          <div className={`text-caption font-medium ${muted}`}>Live average</div>
+          <div className="mt-1 text-4xl font-bold tabular-nums">
+            {lb.average_score !== null ? `${lb.average_score}%` : '—'}
+          </div>
         </div>
-        <div className={`rounded-xl border p-5 ${cardBg}`}>
-          <div className={`text-xs uppercase ${muted}`}>Peak Score</div>
-          <div className="mt-1 text-4xl font-extrabold text-emerald-500">{lb.peak_score !== null ? `${lb.peak_score}%` : '—'}</div>
+        <div className={`rounded-2xl p-5 ${cardBg}`}>
+          <div className={`text-caption font-medium ${muted}`}>Peak score</div>
+          <div className="mt-1 text-4xl font-bold tabular-nums text-sky">
+            {lb.peak_score !== null ? `${lb.peak_score}%` : '—'}
+          </div>
         </div>
       </div>
 
-      <div className={`flex-1 rounded-2xl border p-6 ${cardBg}`}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-bold">Live Standings (Top 20% — max 10)</h2>
-          <span className={`text-xs ${muted}`}>Lower bars are unlabelled for privacy</span>
+      <div className={`flex-1 rounded-2xl p-6 ${cardBg}`}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-section">Live standings (top 20%, max 10)</h2>
+          <span className={`text-caption ${muted}`}>Lower bars stay unlabelled for privacy</span>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {topParticipants.map((p) => (
-            <div key={p.display_key} className="transition-all duration-700 ease-out">
+            <div key={p.display_key} className="transition-all duration-200 ease-out">
               <div className="mb-1 flex items-center justify-between text-lg font-semibold">
-                <span>#{p.rank} {p.full_name}</span>
-                <span className="font-mono text-emerald-500">{p.score_percentage}%</span>
+                <span>
+                  <span className="mr-2 tabular-nums opacity-75">#{p.rank}</span>
+                  {p.full_name}
+                </span>
+                <span className="font-mono tabular-nums text-sky">{p.score_percentage}%</span>
               </div>
-              <div className={`h-7 w-full overflow-hidden rounded-lg ${darkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+              <div className={`h-7 w-full overflow-hidden rounded-xl ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}>
                 <div
-                  className="h-full rounded-lg bg-emerald-500 transition-all duration-700 ease-out"
+                  className="h-full rounded-xl bg-sky transition-all duration-200 ease-out"
                   style={{ width: `${Math.max(4, Math.min(100, p.score_percentage))}%` }}
                 />
               </div>
@@ -197,14 +236,16 @@ export default function BigScreenPage() {
           ))}
 
           {unlabelledCount > 0 && (
-            <div className="pt-3">
-              <div className={`mb-2 text-xs uppercase tracking-wider ${muted}`}>Other Participants ({unlabelledCount})</div>
+            <div className="pt-4">
+              <div className={`mb-2 text-caption font-medium ${muted}`}>
+                Other participants ({unlabelledCount})
+              </div>
               <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
                 {Array.from({ length: unlabelledCount }).map((_, idx) => (
                   <div
                     key={idx}
-                    aria-label="Participant bar"
-                    className={`h-5 rounded ${darkMode ? 'bg-slate-700' : 'bg-slate-300'}`}
+                    aria-label="Participant progress bar"
+                    className={`h-5 rounded-lg ${darkMode ? 'bg-white/15' : 'bg-slate-300'}`}
                   />
                 ))}
               </div>

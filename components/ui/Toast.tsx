@@ -6,8 +6,12 @@ import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 type ToastKind = 'success' | 'error' | 'info';
 interface ToastItem { id: number; kind: ToastKind; message: string }
 
-const ToastCtx = createContext<{ push: (kind: ToastKind, message: string) => void }>({
+const ToastCtx = createContext<{
+  push: (kind: ToastKind, message: string) => void;
+  toast: (message: string, kind?: ToastKind) => void;
+}>({
   push: () => {},
+  toast: () => {},
 });
 
 export function useToast() {
@@ -23,10 +27,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setItems((prev) => prev.filter((x) => x.id !== id)), 4000);
   }, []);
 
+  const toast = useCallback((message: string, kind: ToastKind = 'info') => {
+    push(kind, message);
+  }, [push]);
+
   const dismiss = (id: number) => setItems((prev) => prev.filter((x) => x.id !== id));
 
   return (
-    <ToastCtx.Provider value={{ push }}>
+    <ToastCtx.Provider value={{ push, toast }}>
       {children}
       <div
         aria-live="polite"

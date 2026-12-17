@@ -7,11 +7,13 @@ export function Dialog({
   open,
   onClose,
   title,
+  footer,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -41,6 +43,7 @@ export function Dialog({
           {title}
         </h2>
         <div className="mt-3">{children}</div>
+        {footer && <div className="mt-6 flex justify-end gap-3">{footer}</div>}
       </div>
     </div>
   );
@@ -55,6 +58,7 @@ export function ConfirmDialog({
   confirmLabel,
   danger = false,
   busy = false,
+  loading = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -64,16 +68,18 @@ export function ConfirmDialog({
   confirmLabel: string;
   danger?: boolean;
   busy?: boolean;
+  loading?: boolean;
 }) {
+  const isBusy = busy || loading;
   return (
     <Dialog open={open} onClose={onClose} title={title}>
       <p className="text-sm text-slate-600">{description}</p>
       <div className="mt-6 flex justify-end gap-3">
-        <Button variant="outline" onClick={onClose} disabled={busy}>
+        <Button variant="outline" onClick={onClose} disabled={isBusy}>
           Cancel
         </Button>
-        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={busy}>
-          {busy ? 'Working...' : confirmLabel}
+        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={isBusy}>
+          {isBusy ? 'Working...' : confirmLabel}
         </Button>
       </div>
     </Dialog>

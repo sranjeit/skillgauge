@@ -1,7 +1,22 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Copy, Check } from 'lucide-react';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Pill } from '@/components/ui/Pill';
+import { Input, Select } from '@/components/ui/Input';
+import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
+import { useToast } from '@/components/ui/Toast';
+import { formatDateIST } from '@/lib/format';
+
+interface Department {
+  id: string;
+  name: string;
+  is_active: boolean;
+}
 
 interface Employee {
   id: string;
@@ -11,466 +26,420 @@ interface Employee {
   department_id: string;
   department_name: string;
   is_active: boolean;
+  has_passcode?: boolean;
   registered_at: string;
 }
 
-interface DepartmentOption {
-  id: string;
-  name: string;
-  is_active: boolean;
-}
-
 export default function EmployeesPage() {
+  const { toast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [departmentId, setDepartmentId] = useState('all');
+  const [status, setStatus] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters & Pagination
-  const [search, setSearch] = useState('');
-  const [selectedDept, setSelectedDept] = useState('all');
-  const [selectedStatus, setSelectedStatus] = useState('all');
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
-
-  // Modal states
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
+  // Add / Edit modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Employee | null>(null);
   const [fullName, setFullName] = useState('');
-  const [mobileNumber, setMobileNumber] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const [formSubmitting, setFormSubmitting] = useState(false);
+  const [mobile, setMobile] = useState('');
+  const [deptId, setDeptId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
-  const [tempCodeModal, setTempCodeModal] = useState<{ name: string; code: string; expiresAt: string } | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  // Search debounce ref
-  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  // Reset passcode flow
+  const [resetConfirm, setResetConfirm] = useState<Employee | null>(null);
+  const [tempCodeResult, setTempCodeResult] = useState<{ name: string; code: string } | null>(null);
+  const [copied, setCopied] = useState(false);
 
-  async function loadDepartments() {
-    try {
-      const res = await fetch('/api/admin/departments');
-      if (res.ok) {
-        const data = await res.json();
-        setDepartments(data.departments || []);
-      }
-    } catch {}
-  }
+  // Deactivate confirm
+  const [deactivateTarget, setDeactivateTarget] = useState<Employee | null>(null);
 
-  async function loadEmployees() {
+  const loadDepartments = useCallback(async () => {
+    const res = await fetch('/api/admin/departments');
+    const data = await res.json();
+    if (res.ok) setDepartments(data.departments || []);
+  }, []);
+
+  const loadEmployees = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const params = new URLSearchParams({
-        search,
-        department_id: selectedDept,
-        status: selectedStatus,
+      const qs = new URLSearchParams({
         page: String(page),
         pageSize: '20',
+        department_id: departmentId,
+        status,
       });
-      const res = await fetch(`/api/admin/employees?${params.toString()}`);
-      if (!res.ok) throw new Error('Failed to load employees');
+      if (search.trim()) qs.set('search', search.trim());
+      const res = await fetch(`/api/admin/employees?${qs.toString()}`);
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load employees.');
       setEmployees(data.employees || []);
-      setTotalPages(data.totalPages || 1);
-      setTotalCount(data.total || 0);
-      setIsSuperAdmin(data.isSuperAdmin || false);
-    } catch (err: any) {
-      setError(err.message);
+      setTotal(data.total || 0);
+      setTotalPages(Math.max(1, data.totalPages || 1));
+      setIsSuperAdmin(Boolean(data.isSuperAdmin));
+    } catch (e: any) {
+      setError(e.message || 'Could not load employees.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [page, departmentId, status, search]);
 
   useEffect(() => {
     loadDepartments();
-  }, []);
+  }, [loadDepartments]);
 
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      loadEmployees();
-    }, 250);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [search, selectedDept, selectedStatus, page]);
+    loadEmployees();
+  }, [loadEmployees]);
 
-  function openCreateModal() {
-    setEditingEmp(null);
+  function openAdd() {
+    setEditing(null);
     setFullName('');
-    setMobileNumber('');
-    const firstActive = departments.find((d) => d.is_active);
-    setDepartmentId(firstActive ? firstActive.id : '');
-    setIsActive(true);
+    setMobile('');
+    setDeptId(departments.find((d) => d.is_active)?.id || '');
     setFormError(null);
-    setIsModalOpen(true);
+    setModalOpen(true);
   }
 
-  function openEditModal(emp: Employee) {
-    setEditingEmp(emp);
+  function openEdit(emp: Employee) {
+    setEditing(emp);
     setFullName(emp.full_name);
-    setMobileNumber(emp.mobile_number);
-    setDepartmentId(emp.department_id);
-    setIsActive(emp.is_active);
+    setMobile(isSuperAdmin ? emp.mobile_number : '');
+    setDeptId(emp.department_id);
     setFormError(null);
-    setIsModalOpen(true);
+    setModalOpen(true);
   }
 
-  async function handleSave(e: React.FormEvent) {
+  async function saveEmployee(e: React.FormEvent) {
     e.preventDefault();
-    setFormSubmitting(true);
     setFormError(null);
-
+    if (!fullName.trim()) return setFormError('Enter the employee name.');
+    if (!deptId) return setFormError('Select a department.');
+    if (!editing && !/^[6-9][0-9]{9}$/.test(mobile.trim())) {
+      return setFormError('Enter a valid 10-digit Indian mobile number.');
+    }
+    setSaving(true);
     try {
-      if (editingEmp) {
-        const res = await fetch('/api/admin/employees', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: editingEmp.id,
-            full_name: fullName,
-            ...(mobileNumber !== editingEmp.mobile_number ? { mobile_number: mobileNumber } : {}),
-            department_id: departmentId,
-            is_active: isActive,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to update employee');
-      } else {
-        const res = await fetch('/api/admin/employees', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            full_name: fullName,
-            mobile_number: mobileNumber,
-            department_id: departmentId,
-            is_active: isActive,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to add employee');
-      }
+      const method = editing ? 'PATCH' : 'POST';
+      const body: any = editing
+        ? { id: editing.id, full_name: fullName.trim(), department_id: deptId }
+        : { full_name: fullName.trim(), mobile_number: mobile.trim(), department_id: deptId };
+      if (editing && isSuperAdmin && mobile.trim()) body.mobile_number = mobile.trim();
 
-      setIsModalOpen(false);
-      loadEmployees();
-    } catch (err: any) {
-      setFormError(err.message);
+      const res = await fetch('/api/admin/employees', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save employee.');
+      setModalOpen(false);
+      toast(editing ? 'Employee updated.' : 'Employee added.', 'success');
+      await loadEmployees();
+    } catch (e: any) {
+      setFormError(e.message || 'Could not save employee.');
     } finally {
-      setFormSubmitting(false);
+      setSaving(false);
     }
   }
 
-  async function handleResetPasscode(emp: Employee) {
-    if (!confirm(`Reset passcode for ${emp.full_name}? A one-time 4-digit code (valid 24h) will be shown once.`)) return;
-    const res = await fetch(`/api/admin/employees/${emp.id}/reset-passcode`, { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) { alert(data.error || 'Reset failed'); return; }
-    setTempCodeModal({ name: emp.full_name, code: data.tempPasscode, expiresAt: data.expiresAt });
-  }
-
-  async function toggleStatus(emp: Employee) {
-    const updatedStatus = !emp.is_active;
-    const action = updatedStatus ? 'activate' : 'deactivate';
-    if (!confirm(`Are you sure you want to ${action} ${emp.full_name}?`)) return;
-
+  async function toggleStatus(emp: Employee, nextActive: boolean) {
+    setSaving(true);
     try {
       const res = await fetch('/api/admin/employees', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: emp.id, is_active: updatedStatus }),
+        body: JSON.stringify({ id: emp.id, is_active: nextActive }),
       });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.error || 'Failed to update status');
-        return;
-      }
-      loadEmployees();
-    } catch (err: any) {
-      alert(err.message);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not update status.');
+      setDeactivateTarget(null);
+      toast(nextActive ? `${emp.full_name} activated.` : `${emp.full_name} deactivated.`, 'success');
+      await loadEmployees();
+    } catch (e: any) {
+      toast(e.message || 'Could not update employee.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function issueTempCode() {
+    if (!resetConfirm) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/employees/${resetConfirm.id}/reset-passcode`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not issue temporary code.');
+      const targetName = resetConfirm.full_name;
+      setResetConfirm(null);
+      setTempCodeResult({ name: targetName, code: data.tempCode });
+      setCopied(false);
+      toast('Temporary code issued.', 'success');
+    } catch (e: any) {
+      toast(e.message || 'Could not reset passcode.', 'error');
+    } finally {
+      setSaving(false);
     }
   }
 
   function handleExport() {
-    const params = new URLSearchParams({
-      search,
-      department_id: selectedDept,
-      status: selectedStatus,
-    });
-    window.location.href = `/api/admin/employees/export?${params.toString()}`;
+    const qs = new URLSearchParams({ department_id: departmentId, status });
+    if (search.trim()) qs.set('search', search.trim());
+    window.location.href = `/api/admin/employees/export?${qs.toString()}`;
+  }
+
+  async function copyCode() {
+    if (!tempCodeResult) return;
+    await navigator.clipboard.writeText(tempCodeResult.code);
+    setCopied(true);
+    toast('Temporary code copied.', 'info');
   }
 
   return (
     <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-navy">Employees</h1>
-          <p className="text-sm text-slate-500">
-            Total {totalCount} registered employee records.
+          <h1 className="text-page text-slate-900">Employees</h1>
+          <p className="mt-1 text-body-desktop text-slate-500">
+            Register and manage everyone who can join an exam.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={handleExport}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50"
-          >
-            Export to Excel
-          </button>
-          <Link
-            href="/admin/employees/import"
-            className="rounded-lg border border-navy px-4 py-2 text-sm font-medium text-navy hover:bg-navy/5"
-          >
-            Import Excel
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={handleExport}>Export</Button>
+          <Link href="/admin/employees/import">
+            <Button variant="secondary">Import from Excel</Button>
           </Link>
-          <button
-            onClick={openCreateModal}
-            className="rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white shadow hover:bg-navy-dark"
+          <Button onClick={openAdd}>Add employee</Button>
+        </div>
+      </div>
+
+      <Card padding="sm">
+        <div className="grid gap-3 md:grid-cols-3">
+          <Input
+            label="Search"
+            placeholder="Name or mobile number"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+          <Select
+            label="Department"
+            value={departmentId}
+            onChange={(e) => {
+              setDepartmentId(e.target.value);
+              setPage(1);
+            }}
           >
-            + Add Employee
-          </button>
+            <option value="all">All departments</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Status"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
         </div>
-      </div>
+      </Card>
 
-      {error && <div className="rounded-lg bg-red-50 p-4 text-sm text-red-600">{error}</div>}
-
-      {/* Filters Bar */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-          placeholder="Search by name or 10-digit mobile..."
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:outline-none focus:ring-1 focus:ring-navy"
-        />
-
-        <select
-          value={selectedDept}
-          onChange={(e) => {
-            setSelectedDept(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:outline-none focus:ring-1 focus:ring-navy"
-        >
-          <option value="all">All Departments</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name} {!d.is_active ? '(Inactive)' : ''}
-            </option>
+      {loading ? (
+        <Card className="space-y-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
           ))}
-        </select>
-
-        <select
-          value={selectedStatus}
-          onChange={(e) => {
-            setSelectedStatus(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:outline-none focus:ring-1 focus:ring-navy"
-        >
-          <option value="all">All Status</option>
-          <option value="active">Active Only</option>
-          <option value="inactive">Inactive Only</option>
-        </select>
-      </div>
-
-      {/* Table */}
-      <div className="overflow-hidden rounded-lg bg-white shadow">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-          <thead className="bg-slate-50 text-slate-600">
-            <tr>
-              <th className="px-6 py-3 font-medium">Full Name</th>
-              <th className="px-6 py-3 font-medium">Mobile Number</th>
-              <th className="px-6 py-3 font-medium">Department</th>
-              <th className="px-6 py-3 font-medium">Status</th>
-              <th className="px-6 py-3 font-medium">Registered Date</th>
-              <th className="px-6 py-3 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {loading ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                  Loading employees...
-                </td>
-              </tr>
-            ) : employees.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
-                  No employees found matching the selected filters.
-                </td>
-              </tr>
-            ) : (
-              employees.map((emp) => (
-                <tr key={emp.id} className="hover:bg-slate-50 transition">
-                  <td className="px-6 py-4 font-medium text-slate-900">{emp.full_name}</td>
-                  <td className="px-6 py-4 text-slate-600 font-mono">
-                    {isSuperAdmin ? emp.mobile_number : emp.masked_mobile}
-                  </td>
-                  <td className="px-6 py-4 text-slate-600">{emp.department_name}</td>
-                  <td className="px-6 py-4">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                        emp.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {emp.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-slate-500">
-                    {new Date(emp.registered_at).toLocaleString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
-                  </td>
-                  <td className="px-6 py-4 text-right space-x-3">
-                    <button
-                      onClick={() => openEditModal(emp)}
-                      className="font-medium text-navy hover:underline"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleResetPasscode(emp)}
-                      className="font-medium text-slate-600 hover:underline"
-                    >
-                      Reset PIN
-                    </button>
-                    <button
-                      onClick={() => toggleStatus(emp)}
-                      className={`font-medium hover:underline ${
-                        emp.is_active ? 'text-amber-600' : 'text-emerald-600'
-                      }`}
-                    >
-                      {emp.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
-                  </td>
+        </Card>
+      ) : error ? (
+        <ErrorState title="Could not load employees" description={error} onRetry={loadEmployees} />
+      ) : employees.length === 0 ? (
+        <EmptyState
+          title="No employees yet"
+          description="Import a list or add someone to get started."
+          action={<Button onClick={openAdd}>Add employee</Button>}
+        />
+      ) : (
+        <Card padding="none" className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-body-desktop">
+              <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Mobile</th>
+                  <th className="px-4 py-3">Department</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Passcode</th>
+                  <th className="px-4 py-3">Registered</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-
-        {/* Pagination */}
-        <div className="flex items-center justify-between border-t border-slate-200 px-6 py-3 bg-slate-50 text-sm text-slate-600">
-          <div>
-            Page {page} of {totalPages}
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {employees.map((emp, idx) => (
+                  <tr key={emp.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                    <td className="px-4 py-3 font-medium text-slate-900">{emp.full_name}</td>
+                    <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{emp.mobile_number}</td>
+                    <td className="px-4 py-3 text-slate-600">{emp.department_name}</td>
+                    <td className="px-4 py-3">
+                      <Pill status={emp.is_active ? 'active' : 'inactive'} />
+                    </td>
+                    <td className="px-4 py-3 text-caption text-slate-600">
+                      {emp.has_passcode ? 'Set' : 'Not set'}
+                    </td>
+                    <td className="px-4 py-3 text-caption tabular-nums text-slate-500">
+                      {formatDateIST(emp.registered_at)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        <Button variant="ghost" size="sm" onClick={() => openEdit(emp)}>
+                          Edit
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setResetConfirm(emp)}>
+                          Reset passcode
+                        </Button>
+                        {emp.is_active ? (
+                          <Button variant="ghost" size="sm" onClick={() => setDeactivateTarget(emp)}>
+                            Deactivate
+                          </Button>
+                        ) : (
+                          <Button variant="secondary" size="sm" onClick={() => toggleStatus(emp, true)}>
+                            Activate
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              className="rounded border border-slate-300 bg-white px-3 py-1 text-sm font-medium disabled:opacity-50"
-            >
-              Previous
-            </button>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="rounded border border-slate-300 bg-white px-3 py-1 text-sm font-medium disabled:opacity-50"
-            >
-              Next
-            </button>
+          <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-caption text-slate-500">
+            <span className="tabular-nums">
+              Showing page {page} of {totalPages} ({total} total)
+            </span>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                Previous
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </Button>
+            </div>
           </div>
-        </div>
-      </div>
-
-      {/* Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <h2 className="text-xl font-semibold text-navy">
-              {editingEmp ? 'Edit Employee' : 'Add Employee'}
-            </h2>
-            <form onSubmit={handleSave} className="mt-4 space-y-4">
-              {formError && <p className="text-sm text-red-600">{formError}</p>}
-              <div>
-                <label className="block text-sm font-medium text-slate-700">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Ramesh Patel"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:outline-none focus:ring-1 focus:ring-navy"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">Mobile Number (10 digits starting 6–9) *</label>
-                <input
-                  type="tel"
-                  required
-                  value={mobileNumber}
-                  onChange={(e) => setMobileNumber(e.target.value)}
-                  placeholder="e.g. 9876543210"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:outline-none focus:ring-1 focus:ring-navy"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">Department *</label>
-                <select
-                  required
-                  value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-navy focus:outline-none focus:ring-1 focus:ring-navy"
-                >
-                  <option value="" disabled>Select Department</option>
-                  {departments
-                    .filter((d) => d.is_active || d.id === editingEmp?.department_id)
-                    .map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} {!d.is_active ? '(Inactive)' : ''}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="empActive"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-navy focus:ring-navy"
-                />
-                <label htmlFor="empActive" className="text-sm font-medium text-slate-700">
-                  Active Employee
-                </label>
-              </div>
-              <div className="mt-6 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={formSubmitting}
-                  className="rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-dark disabled:opacity-60"
-                >
-                  {formSubmitting ? 'Saving...' : 'Save'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        </Card>
       )}
-      {tempCodeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 text-center shadow-xl">
-            <h2 className="text-lg font-semibold text-navy">Temporary Passcode</h2>
-            <p className="text-sm text-slate-600">Share this code privately with <strong>{tempCodeModal.name}</strong>. It is shown <strong>once</strong>, expires in 24 hours, and must be changed on next login.</p>
-            <div className="rounded-lg bg-slate-100 py-4 font-mono text-4xl font-bold tracking-[0.3em] text-navy">{tempCodeModal.code}</div>
-            <button onClick={() => setTempCodeModal(null)} className="w-full rounded-lg bg-navy py-2.5 text-sm font-medium text-white">Done</button>
+
+      <Dialog
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit employee' : 'Add employee'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={saveEmployee} loading={saving}>
+              {editing ? 'Save changes' : 'Add employee'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={saveEmployee} className="space-y-4">
+          {formError && (
+            <div role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-body-desktop text-red-700 ring-1 ring-red-200">
+              {formError}
+            </div>
+          )}
+          <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+          {(!editing || isSuperAdmin) && (
+            <Input
+              label="Mobile number"
+              inputMode="numeric"
+              maxLength={10}
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              helper={editing ? 'Leave as-is unless changing mobile number.' : '10-digit Indian mobile number. No passcode is set until first QR scan.'}
+              required={!editing}
+            />
+          )}
+          <Select label="Department" value={deptId} onChange={(e) => setDeptId(e.target.value)} required>
+            <option value="">Select department</option>
+            {departments
+              .filter((d) => d.is_active || d.id === deptId)
+              .map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+          </Select>
+        </form>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(resetConfirm)}
+        onClose={() => setResetConfirm(null)}
+        onConfirm={issueTempCode}
+        title={`Reset passcode for ${resetConfirm?.full_name || 'employee'}?`}
+        description="This generates a one-time 4-digit temporary code valid for 24 hours. The employee will be asked to choose a new passcode at next sign-in."
+        confirmLabel="Issue temporary code"
+        loading={saving}
+      />
+
+      <Dialog
+        open={Boolean(tempCodeResult)}
+        onClose={() => setTempCodeResult(null)}
+        title={`Temporary code for ${tempCodeResult?.name || ''}`}
+        footer={<Button onClick={() => setTempCodeResult(null)}>Done</Button>}
+      >
+        <div className="space-y-4 text-center">
+          <div className="flex items-center justify-center gap-3 rounded-2xl bg-slate-50 px-6 py-5 ring-1 ring-slate-200">
+            <span className="font-mono text-4xl font-bold tracking-[0.25em] tabular-nums text-navy">
+              {tempCodeResult?.code}
+            </span>
+            <Button variant="secondary" size="sm" onClick={copyCode} aria-label="Copy temporary code">
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
           </div>
+          <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-caption text-amber-900 ring-1 ring-amber-200">
+            Share this now. It won&apos;t be shown again. It expires in 24 hours.
+          </p>
         </div>
-      )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deactivateTarget)}
+        onClose={() => setDeactivateTarget(null)}
+        onConfirm={() => deactivateTarget && toggleStatus(deactivateTarget, false)}
+        title={`Deactivate ${deactivateTarget?.full_name || 'employee'}`}
+        description="Deactivated employees cannot join new sessions or sign in. Past exam records stay intact."
+        confirmLabel="Deactivate"
+        danger
+        loading={saving}
+      />
     </div>
   );
 }
