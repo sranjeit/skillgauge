@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 – Phase 3: Sessions, QR, Employee Join, Approvals & Passcode Resets
+- Added Sessions CRUD & Ready screen (`/admin/sessions`, `/admin/sessions/[id]`) with QR code, 6-char fallback code, full-screen projector view, live approval table, Approve All, Reject with reason, Add Latecomer, and Cancel.
+- Built mobile PWA `/join` flow (QR/code entry, new self-registration, pre-imported initial passcode setup, existing login + forced temp-code reset, waiting room, pre-start rules).
+- Added outside-the-room `/employee/login`, `/employee/dashboard` shell, and admin Reset PIN temporary code modal (24h single-use).
+
 ## 0.4.0 – Phase 2: Exams & Question Banks
 - Added Exams CRUD (`/admin/exams`, `/api/admin/exams`) with per-exam settings, department applicability, and active question counts.
 - Added Question Bank CRUD, employee preview, Excel import (preview + confirm, 5 MB / 2,000 rows, dedupe_key), template download, and Excel export (`/admin/exams/[id]/questions`, `/api/admin/exams/[id]/questions*`).

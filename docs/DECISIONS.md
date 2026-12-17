@@ -21,4 +21,10 @@
 - Admin-created and Excel-imported employees initialize an `employee_credentials` row with `passcode_hash = null`.
 - Question bank Excel import enforces 5 MB / 2,000 rows and `dedupe_key = trim + lowercase + collapse whitespace` per exam; deletes blocked when referenced in `attempt_questions`.
 
+## Phase 3
+- Employee session cookie `sg_emp_session` (`HttpOnly`, `Secure` in prod, `SameSite=Lax`, 7-day TTL) stored as `HMAC-SHA256` in `employee_sessions.session_token_hmac`.
+- Session fallback code uses 6 chars from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (excluding `0/O/1/I/L`).
+- Passcodes hashed with `bcryptjs` (pure JS, cost 10); lock checked via `check_passcode_lock` before every `bcrypt.compare`.
+
+
 

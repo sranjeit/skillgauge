@@ -1,0 +1,102 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { createSupabaseServiceClient } from '@/lib/supabase/admin';
+import { normaliseMobile } from '@/lib/validation';
+import { getClientIpHmac, hmacSha256 } from '@/lib/security';
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const mobile = normaliseMobile(body.mobile);
+    if (!mobile) {
+      return NextResponse.json({ error: 'Enter a valid 10-digit mobile number starting with 6–9' }, { status: 400 });
+    }
+
+    const qrToken = typeof body.qrToken === 'string' ? body.qrToken.trim() : '';
+    const sessionCode = typeof body.sessionCode === 'string' ? body.sessionCode.trim().toUpperCase() : '';
+    if (!qrToken && !sessionCode) {
+      return NextResponse.json({ error: 'Scan the QR code or enter the session code' }, { status: 400 });
+    }
+
+    const mobileHmac = hmacSha256(mobile);
+    const ipHmac = getClientIpHmac(request);
+    const supabase = createSupabaseServiceClient();
+
+    const { data: rl } = await supabase.rpc('record_join_attempt', {
+      p_mobile_hmac: mobileHmac,
+      p_ip_hmac: ipHmac,
+    });
+    if (rl && !(rl as any).allowed) {
+      return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes and try again.' }, { status: 429 });
+    }
+
+    let sessQuery = supabase
+      .from('exam_sessions')
+      .select('id, name, status, join_expires_at, exams(name, is_active)')
+      .eq('status', 'ready');
+
+    if (qrToken) sessQuery = sessQuery.eq('qr_token_hash', hmacSha256(qrToken));
+    else sessQuery = sessQuery.eq('session_code_hash', hmacSha256(sessionCode));
+
+    const { data: session } = await sessQuery.maybeSingle();
+    if (!session || (session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())) {
+      return NextResponse.json({ error: 'Invalid or expired session QR/code' }, { status: 404 });
+    }
+
+    const exam = (session as any).exams;
+    if (!exam?.is_active) {
+      return NextResponse.json({ error: 'This exam is currently inactive' }, { status: 400 });
+    }
+
+    const { data: emp } = await supabase
+      .from('employees')
+      .select('id, full_name, department_id, is_active, departments(name)')
+      .eq('mobile_number', mobile)
+      .maybeSingle();
+
+    if (!emp) {
+      const { data: departments } = await supabase
+        .from('departments')
+        .select('id, name')
+        .eq('is_active', true)
+        .order('name', { ascending: true });
+
+      return NextResponse.json({
+        mode: 'new',
+        session: { id: session.id, name: session.name, examName: exam.name },
+        departments: departments || [],
+      });
+    }
+
+    if (!emp.is_active) {
+      return NextResponse.json({ error: 'Your account is inactive. Please contact Admin.' }, { status: 403 });
+    }
+
+    const { data: lock } = await supabase.rpc('check_passcode_lock', { p_employee_id: emp.id });
+    if ((lock as any)?.is_locked) {
+      const mins = Math.ceil(((lock as any).seconds_remaining || 60) / 60);
+      return NextResponse.json(
+        { error: `Account locked due to 5 wrong passcodes. Try again in ${mins} minute(s) or ask Admin to reset.` },
+        { status: 429 },
+      );
+    }
+
+    const empInfo = { fullName: emp.full_name, departmentName: (emp as any).departments?.name || 'Unknown' };
+    if (!(lock as any)?.has_passcode) {
+      return NextResponse.json({
+        mode: 'set_passcode',
+        session: { id: session.id, name: session.name, examName: exam.name },
+        employee: empInfo,
+      });
+    }
+
+    return NextResponse.json({
+      mode: 'login',
+      session: { id: session.id, name: session.name, examName: exam.name },
+      employee: empInfo,
+      mustChangePasscode: Boolean((lock as any)?.must_change_passcode),
+      tempPasscodeExpired: Boolean((lock as any)?.temp_passcode_expired),
+    });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
+  }
+}

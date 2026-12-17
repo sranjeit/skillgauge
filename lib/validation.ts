@@ -208,6 +208,14 @@ export const QuestionUpdateSchema = QuestionSchema.partial().extend({
   id: z.string().uuid(),
 });
 
+export const PasscodeSchema = z.string().regex(/^[0-9]{4}$/, 'Passcode must be exactly 4 digits');
+
+export const SessionCreateSchema = z.object({
+  exam_id: z.string().uuid('Valid exam is required'),
+  name: z.string().trim().min(1).max(160).optional(),
+  duration_minutes: z.coerce.number().int().min(1).max(300).optional(),
+});
+
 export type QuestionRowStatus = 'new' | 'duplicate_in_bank' | 'duplicate_in_file' | 'invalid';
 
 export interface ParsedQuestionRow {

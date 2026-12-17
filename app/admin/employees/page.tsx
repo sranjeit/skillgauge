@@ -44,6 +44,7 @@ export default function EmployeesPage() {
   const [isActive, setIsActive] = useState(true);
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [tempCodeModal, setTempCodeModal] = useState<{ name: string; code: string; expiresAt: string } | null>(null);
 
   // Search debounce ref
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
@@ -159,6 +160,14 @@ export default function EmployeesPage() {
     } finally {
       setFormSubmitting(false);
     }
+  }
+
+  async function handleResetPasscode(emp: Employee) {
+    if (!confirm(`Reset passcode for ${emp.full_name}? A one-time 4-digit code (valid 24h) will be shown once.`)) return;
+    const res = await fetch(`/api/admin/employees/${emp.id}/reset-passcode`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) { alert(data.error || 'Reset failed'); return; }
+    setTempCodeModal({ name: emp.full_name, code: data.tempPasscode, expiresAt: data.expiresAt });
   }
 
   async function toggleStatus(emp: Employee) {
@@ -327,6 +336,12 @@ export default function EmployeesPage() {
                       Edit
                     </button>
                     <button
+                      onClick={() => handleResetPasscode(emp)}
+                      className="font-medium text-slate-600 hover:underline"
+                    >
+                      Reset PIN
+                    </button>
+                    <button
                       onClick={() => toggleStatus(emp)}
                       className={`font-medium hover:underline ${
                         emp.is_active ? 'text-amber-600' : 'text-emerald-600'
@@ -443,6 +458,16 @@ export default function EmployeesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {tempCodeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 text-center shadow-xl">
+            <h2 className="text-lg font-semibold text-navy">Temporary Passcode</h2>
+            <p className="text-sm text-slate-600">Share this code privately with <strong>{tempCodeModal.name}</strong>. It is shown <strong>once</strong>, expires in 24 hours, and must be changed on next login.</p>
+            <div className="rounded-lg bg-slate-100 py-4 font-mono text-4xl font-bold tracking-[0.3em] text-navy">{tempCodeModal.code}</div>
+            <button onClick={() => setTempCodeModal(null)} className="w-full rounded-lg bg-navy py-2.5 text-sm font-medium text-white">Done</button>
           </div>
         </div>
       )}
