@@ -16,3 +16,9 @@
 - Lock ordering enforced everywhere: `exam_sessions` first, then `exam_attempts`; `record_join_attempt` locks mobile advisory lock then IP advisory lock.
 - Trigger functions and all server-only RPCs revoked from `public`, `anon`, `authenticated`; RPCs granted to `service_role`.
 
+## Phase 2
+- Consolidated admin nav into `/admin/exams` (Exams & Question Banks) and `/admin/sessions`.
+- Admin-created and Excel-imported employees initialize an `employee_credentials` row with `passcode_hash = null`.
+- Question bank Excel import enforces 5 MB / 2,000 rows and `dedupe_key = trim + lowercase + collapse whitespace` per exam; deletes blocked when referenced in `attempt_questions`.
+
+

@@ -163,11 +163,22 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Perform batch inserts
+      // Perform batch inserts and initialize empty credentials rows
       if (toInsert.length > 0) {
-        const { error: insertErr } = await supabase.from('employees').insert(toInsert);
+        const { data: insertedEmps, error: insertErr } = await supabase
+          .from('employees')
+          .insert(toInsert)
+          .select('id');
         if (insertErr) {
           return NextResponse.json({ error: `Insert error: ${insertErr.message}` }, { status: 500 });
+        }
+        if (insertedEmps && insertedEmps.length > 0) {
+          await supabase
+            .from('employee_credentials')
+            .upsert(
+              insertedEmps.map((e) => ({ employee_id: e.id })),
+              { onConflict: 'employee_id', ignoreDuplicates: true },
+            );
         }
       }
 

@@ -170,3 +170,123 @@ export function classifyImportRows(
 
   return result;
 }
+
+export function normaliseQuestionDedupeKey(text: string): string {
+  return String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export const AnswerOptionEnum = z.enum(['A', 'B', 'C', 'D']);
+
+export const ExamSchema = z.object({
+  name: z.string().trim().min(1, 'Exam name is required').max(160, 'Exam name too long'),
+  description: z.string().trim().max(500).optional().nullable(),
+  passing_percentage: z.coerce.number().min(1).max(100).default(80),
+  cooldown_days: z.coerce.number().int().min(0).max(365).nullable().optional(),
+  questions_per_attempt: z.coerce.number().int().min(1).max(500).default(20),
+  duration_minutes: z.coerce.number().int().min(1).max(300).default(20),
+  allow_skip: z.boolean().default(false),
+  all_departments: z.boolean().default(true),
+  department_ids: z.array(z.string().uuid()).optional().default([]),
+  is_active: z.boolean().default(true),
+});
+
+export const ExamUpdateSchema = ExamSchema.partial().extend({
+  id: z.string().uuid(),
+});
+
+export const QuestionSchema = z.object({
+  question_text: z.string().trim().min(1, 'Question text is required').max(2000),
+  option_a: z.string().trim().min(1, 'Option A is required').max(500),
+  option_b: z.string().trim().min(1, 'Option B is required').max(500),
+  option_c: z.string().trim().min(1, 'Option C is required').max(500),
+  option_d: z.string().trim().min(1, 'Option D is required').max(500),
+  correct_option: z.preprocess((v) => String(v ?? '').trim().toUpperCase(), AnswerOptionEnum),
+  is_active: z.boolean().default(true),
+});
+
+export const QuestionUpdateSchema = QuestionSchema.partial().extend({
+  id: z.string().uuid(),
+});
+
+export type QuestionRowStatus = 'new' | 'duplicate_in_bank' | 'duplicate_in_file' | 'invalid';
+
+export interface ParsedQuestionRow {
+  rowNumber: number;
+  questionText: string;
+  optionA: string;
+  optionB: string;
+  optionC: string;
+  optionD: string;
+  correctOption: 'A' | 'B' | 'C' | 'D' | null;
+  dedupeKey: string;
+  status: QuestionRowStatus;
+  errors: string[];
+}
+
+export function classifyQuestionImportRows(
+  rows: {
+    rowNumber: number;
+    questionText: string;
+    optionA: string;
+    optionB: string;
+    optionC: string;
+    optionD: string;
+    rawCorrectOption: string;
+  }[],
+  existingDedupeKeys: Set<string> | string[],
+): ParsedQuestionRow[] {
+  const bankSet = existingDedupeKeys instanceof Set ? existingDedupeKeys : new Set(existingDedupeKeys);
+  const seen = new Set<string>();
+  const dupInFile = new Set<string>();
+
+  for (const r of rows) {
+    const key = normaliseQuestionDedupeKey(r.questionText);
+    if (key) {
+      if (seen.has(key)) dupInFile.add(key);
+      else seen.add(key);
+    }
+  }
+
+  return rows.map((r) => {
+    const errors: string[] = [];
+    const q = (r.questionText || '').trim();
+    const a = (r.optionA || '').trim();
+    const b = (r.optionB || '').trim();
+    const c = (r.optionC || '').trim();
+    const d = (r.optionD || '').trim();
+    const rawAns = String(r.rawCorrectOption || '').trim().toUpperCase();
+    const correctOption = (['A', 'B', 'C', 'D'].includes(rawAns) ? rawAns : null) as 'A' | 'B' | 'C' | 'D' | null;
+
+    if (!q) errors.push('Question text is required');
+    if (!a) errors.push('Option A is required');
+    if (!b) errors.push('Option B is required');
+    if (!c) errors.push('Option C is required');
+    if (!d) errors.push('Option D is required');
+    if (!correctOption) errors.push('Correct Answer must be A, B, C, or D');
+
+    const dedupeKey = normaliseQuestionDedupeKey(q);
+    let status: QuestionRowStatus = 'new';
+    if (errors.length > 0) {
+      status = 'invalid';
+    } else if (dupInFile.has(dedupeKey)) {
+      status = 'duplicate_in_file';
+      errors.push('Duplicate question within file');
+    } else if (bankSet.has(dedupeKey)) {
+      status = 'duplicate_in_bank';
+      errors.push('Question already exists in this exam bank');
+    }
+
+    return {
+      rowNumber: r.rowNumber,
+      questionText: q,
+      optionA: a,
+      optionB: b,
+      optionC: c,
+      optionD: d,
+      correctOption,
+      dedupeKey,
+      status,
+      errors,
+    };
+  });
+}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 – Phase 2: Exams & Question Banks
+- Added Exams CRUD (`/admin/exams`, `/api/admin/exams`) with per-exam settings, department applicability, and active question counts.
+- Added Question Bank CRUD, employee preview, Excel import (preview + confirm, 5 MB / 2,000 rows, dedupe_key), template download, and Excel export (`/admin/exams/[id]/questions`, `/api/admin/exams/[id]/questions*`).
+- Initialized `employee_credentials` rows on admin employee creation and bulk import.
+
 ## 0.3.0 – Phase 1: Exam Engine Database Migration
 - Added `supabase/migrations/0002_exam_engine.sql` (exams, exam_departments, credentials, sessions, telemetry, approvals, clearances, cooldowns, overrides, corrections, RLS, and 26 atomic server-only RPCs).
 - Verified on scratch Supabase project (empty DB, legacy backfill, parallel lockout, parallel submit, submit vs. expiry sweep race, cleared skip, unused override, in-progress cancel).

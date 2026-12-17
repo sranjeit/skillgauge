@@ -6,9 +6,8 @@ const NAV = [
   { href: '/admin', label: 'Dashboard' },
   { href: '/admin/employees', label: 'Employees' },
   { href: '/admin/departments', label: 'Departments' },
-  { href: '/admin/question-bank', label: 'Question Bank' },
-  { href: '/admin/exam-setup', label: 'Examination Setup' },
-  { href: '/admin/live', label: 'Live Examination' },
+  { href: '/admin/exams', label: 'Exams & Questions' },
+  { href: '/admin/sessions', label: 'Sessions' },
   { href: '/admin/reports', label: 'Results & Reports' },
   { href: '/admin/settings', label: 'Admin Settings' },
 ];

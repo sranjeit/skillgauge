@@ -137,6 +137,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    // Initialize empty credentials row (passcode_hash = null until first QR scan)
+    await supabase
+      .from('employee_credentials')
+      .upsert({ employee_id: employee.id }, { onConflict: 'employee_id', ignoreDuplicates: true });
+
     await logAuditEvent({
       actorId: admin.id,
       action: 'employee.create',
