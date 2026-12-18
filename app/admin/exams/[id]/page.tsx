@@ -263,7 +263,7 @@ export default function ExamDetailPage() {
       const res = await fetch(`/api/admin/exams/${id}/questions/import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: importPreview.rows }),
+        body: JSON.stringify({ rows: importPreview.preview }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Import failed.');
@@ -688,8 +688,8 @@ export default function ExamDetailPage() {
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
               <Pill status="approved" label={`New: ${importPreview.summary.new}`} />
-              <Pill status="waiting" label={`Duplicate in bank: ${importPreview.summary.duplicate_in_bank}`} />
-              <Pill status="waiting" label={`Duplicate in file: ${importPreview.summary.duplicate_in_file}`} />
+              <Pill status="waiting" label={`Duplicate in bank: ${importPreview.summary.duplicateInBank ?? 0}`} />
+              <Pill status="waiting" label={`Duplicate in file: ${importPreview.summary.duplicateInFile ?? 0}`} />
               <Pill status="rejected" label={`Invalid: ${importPreview.summary.invalid}`} />
             </div>
             <p className="text-caption text-slate-500">

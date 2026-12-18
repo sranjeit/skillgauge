@@ -12,15 +12,16 @@ import { useToast } from '@/components/ui/Toast';
 interface PreviewRow {
   rowNumber: number;
   fullName: string;
-  mobileNumber: string;
+  rawMobile: string;
+  normalisedMobile: string | null;
   departmentName: string;
-  classification: 'new' | 'update' | 'duplicate_in_file' | 'invalid';
-  errors: string[];
+  status: 'new' | 'update' | 'duplicate_in_file' | 'invalid';
+  error?: string;
 }
 
 interface PreviewData {
-  summary: { total: number; new: number; update: number; duplicate_in_file: number; invalid: number };
-  rows: PreviewRow[];
+  summary: { total: number; new: number; update: number; duplicateInFile: number; invalid: number };
+  preview: PreviewRow[];
 }
 
 interface CommitSummary {
@@ -71,7 +72,7 @@ export default function EmployeeImportPage() {
       const res = await fetch('/api/admin/employees/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: preview.rows, updateExisting }),
+        body: JSON.stringify({ rows: preview.preview, updateExisting }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Import failed.');
@@ -92,8 +93,8 @@ export default function EmployeeImportPage() {
     ? preview.summary.new + (updateExisting ? preview.summary.update : 0)
     : 0;
 
-  const visibleRows = (preview?.rows || []).filter((r) =>
-    onlyProblems ? r.classification === 'invalid' || r.classification === 'duplicate_in_file' : true
+  const visibleRows = (preview?.preview || []).filter((r) =>
+    onlyProblems ? r.status === 'invalid' || r.status === 'duplicate_in_file' : true
   );
 
   return (
@@ -154,7 +155,7 @@ export default function EmployeeImportPage() {
             <div className="flex flex-wrap gap-2">
               <Pill status="approved" label={`New: ${preview.summary.new}`} />
               <Pill status="in_progress" label={`Update: ${preview.summary.update}`} />
-              <Pill status="waiting" label={`Duplicate in file: ${preview.summary.duplicate_in_file}`} />
+              <Pill status="waiting" label={`Duplicate in file: ${preview.summary.duplicateInFile ?? 0}`} />
               <Pill status="rejected" label={`Invalid: ${preview.summary.invalid}`} />
             </div>
             <label className="flex items-center gap-2 text-body-desktop text-slate-700">
@@ -186,23 +187,23 @@ export default function EmployeeImportPage() {
                     <tr key={r.rowNumber}>
                       <td className="px-4 py-2 tabular-nums text-slate-500">{r.rowNumber}</td>
                       <td className="px-4 py-2 font-medium text-slate-900">{r.fullName || '—'}</td>
-                      <td className="px-4 py-2 font-mono tabular-nums text-slate-700">{r.mobileNumber || '—'}</td>
+                      <td className="px-4 py-2 font-mono tabular-nums text-slate-700">{r.normalisedMobile || r.rawMobile || '—'}</td>
                       <td className="px-4 py-2 text-slate-600">{r.departmentName || '—'}</td>
                       <td className="px-4 py-2">
                         <Pill
                           status={
-                            r.classification === 'new'
+                            r.status === 'new'
                               ? 'approved'
-                              : r.classification === 'update'
+                              : r.status === 'update'
                               ? 'in_progress'
-                              : r.classification === 'duplicate_in_file'
+                              : r.status === 'duplicate_in_file'
                               ? 'waiting'
                               : 'rejected'
                           }
-                          label={r.classification.replace(/_/g, ' ')}
+                          label={r.status.replace(/_/g, ' ')}
                         />
                       </td>
-                      <td className="px-4 py-2 text-caption text-red-700">{r.errors.join('; ') || '—'}</td>
+                      <td className="px-4 py-2 text-caption text-red-700">{r.error || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

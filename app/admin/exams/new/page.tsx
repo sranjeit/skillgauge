@@ -24,9 +24,9 @@ interface PreviewRow {
   optionB: string;
   optionC: string;
   optionD: string;
-  correctOption: string;
-  classification: 'new' | 'duplicate_in_bank' | 'duplicate_in_file' | 'invalid';
-  errors: string[];
+  correctOption: string | null;
+  status: 'new' | 'duplicate_in_bank' | 'duplicate_in_file' | 'invalid';
+  error?: string;
 }
 
 const REQUIRED_COLS = ['Question', 'Option A', 'Option B', 'Option C', 'Option D', 'Correct Answer'];
@@ -49,7 +49,7 @@ export default function NewExamPage() {
   const [deptIds, setDeptIds] = useState<string[]>([]);
 
   const [createdExamId, setCreatedExamId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ summary: any; rows: PreviewRow[] } | null>(null);
+  const [preview, setPreview] = useState<{ summary: any; preview: PreviewRow[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,7 +124,7 @@ export default function NewExamPage() {
       const res = await fetch(`/api/admin/exams/${createdExamId}/questions/import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: preview.rows }),
+        body: JSON.stringify({ rows: preview.preview }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Import failed.');
@@ -261,8 +261,8 @@ export default function NewExamPage() {
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             <Pill status="approved" label={`New: ${preview.summary.new}`} />
-            <Pill status="waiting" label={`Duplicate in bank: ${preview.summary.duplicate_in_bank}`} />
-            <Pill status="waiting" label={`Duplicate in file: ${preview.summary.duplicate_in_file}`} />
+            <Pill status="waiting" label={`Duplicate in bank: ${preview.summary.duplicateInBank ?? 0}`} />
+            <Pill status="waiting" label={`Duplicate in file: ${preview.summary.duplicateInFile ?? 0}`} />
             <Pill status="rejected" label={`Invalid: ${preview.summary.invalid}`} />
           </div>
           <Card padding="none" className="overflow-hidden">
@@ -278,18 +278,18 @@ export default function NewExamPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {preview.rows.slice(0, 200).map((r) => (
+                  {(preview.preview || []).slice(0, 200).map((r) => (
                     <tr key={r.rowNumber}>
                       <td className="px-4 py-2 tabular-nums text-slate-500">{r.rowNumber}</td>
                       <td className="max-w-md truncate px-4 py-2 text-slate-900">{r.questionText || '—'}</td>
                       <td className="px-4 py-2 font-mono font-semibold text-navy">{r.correctOption || '—'}</td>
                       <td className="px-4 py-2">
                         <Pill
-                          status={r.classification === 'new' ? 'approved' : r.classification === 'invalid' ? 'rejected' : 'waiting'}
-                          label={r.classification.replace(/_/g, ' ')}
+                          status={r.status === 'new' ? 'approved' : r.status === 'invalid' ? 'rejected' : 'waiting'}
+                          label={r.status.replace(/_/g, ' ')}
                         />
                       </td>
-                      <td className="px-4 py-2 text-caption text-red-700">{r.errors.join('; ') || '—'}</td>
+                      <td className="px-4 py-2 text-caption text-red-700">{r.error || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
