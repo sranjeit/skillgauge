@@ -60,7 +60,6 @@ function AdminLoginForm() {
         return;
       }
       router.replace('/admin');
-      router.refresh();
     } catch {
       setFormErr("Couldn't reach the sign-in service. Check your connection and try again.");
     } finally {
