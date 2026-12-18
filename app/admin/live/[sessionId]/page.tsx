@@ -3,19 +3,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Trophy } from 'lucide-react';
+import { Trophy, Volume2, VolumeX } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
-import { getTimerBand } from '@/lib/exam';
 import { Logo } from '@/components/ui/Logo';
 import { formatElapsed } from '@/lib/format';
+import { getCountdownBand, playTimerAlert } from '@/lib/sound';
 
 export default function BigScreenPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(true);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [soundOn, setSoundOn] = useState(true);
+  const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const offsetMsRef = useRef(0);
+  const warned5mRef = useRef(false);
+  const warned1mRef = useRef(false);
+  const soundOnRef = useRef(true);
+
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
 
   const loadData = useCallback(async () => {
     try {
@@ -59,9 +67,20 @@ export default function BigScreenPage() {
   }, [sessionId, loadData]);
 
   useEffect(() => {
-    if (data?.mode !== 'live' || !data.leaderboard?.started_at) return;
-    const startMs = new Date(data.leaderboard.started_at).getTime();
-    const tick = () => setElapsedSec((Date.now() + offsetMsRef.current - startMs) / 1000);
+    if (data?.mode !== 'live' || !data.leaderboard?.ends_at) return;
+    const endMs = new Date(data.leaderboard.ends_at).getTime();
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((endMs - (Date.now() + offsetMsRef.current)) / 1000));
+      setRemainingSec(rem);
+      if (rem <= 300 && rem > 60 && !warned5mRef.current) {
+        warned5mRef.current = true;
+        if (soundOnRef.current) playTimerAlert('warning');
+      }
+      if (rem <= 60 && rem > 0 && !warned1mRef.current) {
+        warned1mRef.current = true;
+        if (soundOnRef.current) playTimerAlert('danger');
+      }
+    };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
@@ -71,8 +90,8 @@ export default function BigScreenPage() {
   const cardBg = darkMode ? 'bg-navy/70 ring-1 ring-white/10' : 'bg-white ring-1 ring-slate-200';
   const muted = darkMode ? 'text-slate-300' : 'text-slate-600';
   const btnCls = darkMode
-    ? 'rounded-xl bg-white/10 px-4 py-2 text-body-desktop font-medium text-white hover:bg-white/20 transition-colors'
-    : 'rounded-xl bg-white px-4 py-2 text-body-desktop font-medium text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 transition-colors';
+    ? 'inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2 text-body-desktop font-medium text-white hover:bg-white/20 transition-colors'
+    : 'inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-body-desktop font-medium text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 transition-colors';
 
   if (!data) {
     return (
@@ -154,11 +173,11 @@ export default function BigScreenPage() {
   }
 
   const lb = data.leaderboard;
-  const band = getTimerBand(elapsedSec, lb.duration_minutes || 20);
+  const band = remainingSec !== null ? getCountdownBand(remainingSec) : 'normal';
   const timerColor =
-    band === 'red'
+    band === 'danger'
       ? darkMode ? 'text-red-400' : 'text-red-600'
-      : band === 'amber'
+      : band === 'warning'
       ? darkMode ? 'text-amber-300' : 'text-amber-600'
       : darkMode ? 'text-emerald-400' : 'text-emerald-600';
   const topParticipants: { rank: number; display_key: string; full_name: string; score_percentage: number }[] =
@@ -175,16 +194,37 @@ export default function BigScreenPage() {
 
         <div className="flex items-center gap-6">
           <div className="text-right">
-            <div className={`text-caption ${muted}`}>Elapsed / {lb.duration_minutes} min</div>
+            <div className={`text-caption ${muted}`}>
+              {band === 'danger'
+                ? 'Final minute'
+                : band === 'warning'
+                ? 'Last 5 minutes'
+                : 'Time remaining'}
+            </div>
             <div className={`font-mono text-5xl font-bold tabular-nums transition-colors duration-200 ${timerColor}`}>
-              {formatElapsed(elapsedSec)}
+              {remainingSec !== null ? formatElapsed(remainingSec) : '--:--'}
             </div>
           </div>
           <div className="flex flex-col gap-2">
-            <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
-              {darkMode ? 'Light mode' : 'Dark mode'}
-            </button>
-            <Link href={`/admin/sessions/${sessionId}`} className={`${btnCls} text-center`}>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundOn;
+                  setSoundOn(next);
+                  if (next) playTimerAlert('warning');
+                }}
+                className={btnCls}
+                aria-label={soundOn ? 'Mute timer alerts' : 'Enable timer alerts'}
+              >
+                {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                {soundOn ? 'Sound on' : 'Muted'}
+              </button>
+              <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
+                {darkMode ? 'Light' : 'Dark'}
+              </button>
+            </div>
+            <Link href={`/admin/sessions/${sessionId}`} className={`${btnCls} justify-center`}>
               Exit
             </Link>
           </div>
@@ -212,8 +252,7 @@ export default function BigScreenPage() {
 
       <div className={`flex-1 rounded-2xl p-6 ${cardBg}`}>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-section">Live standings (top 20%, max 10)</h2>
-          <span className={`text-caption ${muted}`}>Lower bars stay unlabelled for privacy</span>
+          <h2 className="text-section">Live standings</h2>
         </div>
 
         <div className="space-y-3.5">

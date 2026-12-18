@@ -8,8 +8,11 @@ export async function GET(request: NextRequest) {
     const emp = await getEmployeeFromCookie();
     if (!emp) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const sessionId = new URL(request.url).searchParams.get('sessionId');
+    const { searchParams } = new URL(request.url);
+    const sessionId = searchParams.get('sessionId');
     if (!sessionId) return NextResponse.json({ error: 'sessionId is required' }, { status: 400 });
+
+    const requestedQ = Number(searchParams.get('q') || 0);
 
     const supabase = createSupabaseServiceClient();
     await supabase.rpc('auto_submit_expired_attempts', { p_session_id: sessionId });
@@ -107,31 +110,50 @@ export async function GET(request: NextRequest) {
     }
 
     const totalQuestions = session!.questions_per_attempt;
-    if (attempt.current_question_order > totalQuestions) {
-      return NextResponse.json({
-        phase: 'confirm_submit',
-        attemptId: attempt.id,
-        examName,
-        totalQuestions,
-        answeredCount: attempt.answered_count,
-        unansweredCount: Math.max(0, totalQuestions - attempt.answered_count),
-        serverNow,
-        startedAt: session!.started_at,
-        endsAt: session!.ends_at,
-        durationMinutes: session!.duration_minutes,
-      });
-    }
+
+    // Load all attempt_questions (omitting correct_option_shuffled) & existing answers (omitting is_correct)
+    const [{ data: allAq }, { data: allAns }] = await Promise.all([
+      supabase
+        .from('attempt_questions')
+        .select('id, display_order')
+        .eq('attempt_id', attempt.id)
+        .order('display_order', { ascending: true }),
+      supabase
+        .from('attempt_answers')
+        .select('attempt_question_id, selected_option, is_skipped')
+        .eq('attempt_id', attempt.id),
+    ]);
+
+    const ansByAqId = new Map((allAns || []).map((a) => [a.attempt_question_id, a]));
+    const questionStates = (allAq || []).map((q) => {
+      const ans = ansByAqId.get(q.id);
+      const status: 'answered' | 'skipped' | 'unanswered' = ans
+        ? ans.is_skipped || !ans.selected_option
+          ? 'skipped'
+          : 'answered'
+        : 'unanswered';
+      return { order: q.display_order, status };
+    });
+
+    const answeredCount = questionStates.filter((s) => s.status === 'answered').length;
+    const unansweredCount = Math.max(0, totalQuestions - answeredCount);
+
+    const targetOrder =
+      requestedQ >= 1 && requestedQ <= totalQuestions
+        ? requestedQ
+        : Math.min(Math.max(1, attempt.current_question_order), totalQuestions);
 
     // Explicitly omit correct_option and correct_option_shuffled from query & response
     const { data: aq } = await supabase
       .from('attempt_questions')
       .select('id, display_order, option_map, questions(question_text, option_a, option_b, option_c, option_d)')
       .eq('attempt_id', attempt.id)
-      .eq('display_order', attempt.current_question_order)
+      .eq('display_order', targetOrder)
       .single();
 
     const qRow = (aq as any).questions;
     const options = mapShuffledOptions(qRow, aq!.option_map as Record<OptionLetter, OptionLetter>);
+    const existingAns = ansByAqId.get(aq!.id);
 
     return NextResponse.json({
       phase: 'question',
@@ -139,15 +161,20 @@ export async function GET(request: NextRequest) {
       examName,
       questionNumber: aq!.display_order,
       totalQuestions,
+      answeredCount,
+      unansweredCount,
       allowSkip: session!.allow_skip,
       serverNow,
       startedAt: session!.started_at,
       endsAt: session!.ends_at,
       durationMinutes: session!.duration_minutes,
+      questionStates,
       question: {
         attemptQuestionId: aq!.id,
         text: qRow.question_text,
         options,
+        selectedOption: existingAns?.selected_option || null,
+        isSkipped: Boolean(existingAns?.is_skipped),
       },
     });
   } catch (err: any) {

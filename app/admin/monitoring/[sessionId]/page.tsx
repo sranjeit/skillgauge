@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Monitor } from 'lucide-react';
+import { AlertTriangle, Clock, Monitor, Volume2, VolumeX } from 'lucide-react';
 import { Card, MetricTile } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/Pill';
@@ -11,6 +11,7 @@ import { ConfirmDialog } from '@/components/ui/Dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateTimeIST, formatElapsed } from '@/lib/format';
+import { getCountdownBand, playTimerAlert } from '@/lib/sound';
 
 export default function SessionMonitoringPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -19,9 +20,18 @@ export default function SessionMonitoringPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [remainingSec, setRemainingSec] = useState<number | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
   const [closeOpen, setCloseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const warned5mRef = useRef(false);
+  const warned1mRef = useRef(false);
+  const soundOnRef = useRef(true);
+
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
 
   const load = useCallback(async () => {
     try {
@@ -44,13 +54,24 @@ export default function SessionMonitoringPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!data?.session?.started_at || data.session.status !== 'in_progress') return;
-    const startMs = new Date(data.session.started_at).getTime();
-    const tick = () => setElapsedSec(Math.max(0, (Date.now() - startMs) / 1000));
+    if (!data?.session?.ends_at || data.session.status !== 'in_progress') return;
+    const endMs = new Date(data.session.ends_at).getTime();
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((endMs - Date.now()) / 1000));
+      setRemainingSec(rem);
+      if (rem <= 300 && rem > 60 && !warned5mRef.current) {
+        warned5mRef.current = true;
+        if (soundOnRef.current) playTimerAlert('warning');
+      }
+      if (rem <= 60 && rem > 0 && !warned1mRef.current) {
+        warned1mRef.current = true;
+        if (soundOnRef.current) playTimerAlert('danger');
+      }
+    };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [data?.session?.started_at, data?.session?.status]);
+  }, [data?.session?.ends_at, data?.session?.status]);
 
   async function closeSession() {
     setBusy(true);
@@ -98,6 +119,14 @@ export default function SessionMonitoringPage() {
   const autoSubCount = participants.filter((p: any) => p.display_status === 'auto_submitted').length;
   const disconnectedCount = participants.filter((p: any) => p.display_status === 'disconnected').length;
 
+  const band = remainingSec !== null ? getCountdownBand(remainingSec) : 'normal';
+  const timerCls =
+    band === 'danger'
+      ? 'bg-red-100 text-red-800 ring-1 ring-red-300'
+      : band === 'warning'
+      ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
+      : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -108,14 +137,29 @@ export default function SessionMonitoringPage() {
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-page text-slate-900">{session.exam_name}</h1>
             <Pill status={session.status} />
-            {session.status === 'in_progress' && (
-              <span className="rounded-lg bg-slate-200 px-2.5 py-1 font-mono text-body-desktop font-semibold tabular-nums text-slate-800">
-                {formatElapsed(elapsedSec)} / {session.duration_minutes}m
+            {session.status === 'in_progress' && remainingSec !== null && (
+              <span className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-mono text-body-desktop font-semibold tabular-nums ${timerCls}`}>
+                <Clock className="h-4 w-4" aria-hidden="true" />
+                {formatElapsed(remainingSec)} left
               </span>
             )}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {session.status === 'in_progress' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const next = !soundOn;
+                setSoundOn(next);
+                if (next) playTimerAlert('warning');
+              }}
+            >
+              {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              {soundOn ? 'Sound on' : 'Muted'}
+            </Button>
+          )}
           <Link href={`/admin/live/${sessionId}`}>
             <Button variant="secondary">
               <Monitor className="h-4 w-4" /> Open projector
@@ -126,6 +170,19 @@ export default function SessionMonitoringPage() {
           )}
         </div>
       </div>
+
+      {session.status === 'in_progress' && band === 'danger' && (
+        <div role="alert" className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-body-desktop font-semibold text-red-800 ring-1 ring-red-300">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Less than 1 minute remaining. Remaining attempts will auto-submit when the timer reaches 00:00.</span>
+        </div>
+      )}
+      {session.status === 'in_progress' && band === 'warning' && (
+        <div role="status" className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-body-desktop font-medium text-amber-900 ring-1 ring-amber-300">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Less than 5 minutes remaining in this session.</span>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricTile label="In progress" value={inProgressCount} />
@@ -152,8 +209,8 @@ export default function SessionMonitoringPage() {
               <tbody className="divide-y divide-slate-100">
                 {participants.map((p: any, idx: number) => {
                   const totalQ = session.questions_per_attempt || 1;
-                  const currentQ = p.current_question_order ?? 0;
-                  const pct = Math.min(100, Math.round(((p.answered_count ?? 0) / totalQ) * 100));
+                  const answered = p.answered_count ?? 0;
+                  const pct = Math.min(100, Math.round((answered / totalQ) * 100));
                   return (
                     <tr key={p.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
                       <td className="px-4 py-3 font-medium text-slate-900">{p.full_name}</td>
@@ -164,7 +221,7 @@ export default function SessionMonitoringPage() {
                       <td className="px-4 py-3">
                         <div className="w-44 space-y-1">
                           <div className="text-caption tabular-nums text-slate-700">
-                            Question {currentQ} of {totalQ}
+                            {answered} of {totalQ} answered
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                             <div className="h-full rounded-full bg-navy" style={{ width: `${pct}%` }} />

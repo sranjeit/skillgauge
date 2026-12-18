@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Check, Copy, Maximize2, Minimize2, Monitor, Users } from 'lucide-react';
+import { Check, Copy, Maximize2, Minimize2, Monitor, UserPlus } from 'lucide-react';
 import { Card, MetricTile } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/Pill';
 import { Input } from '@/components/ui/Input';
-import { Dialog } from '@/components/ui/Dialog';
-import { ErrorState, Skeleton } from '@/components/ui/States';
+import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
-import { formatElapsed } from '@/lib/format';
+import { formatDateTimeIST, formatElapsed } from '@/lib/format';
+
+type FilterTab = 'waiting' | 'approved' | 'rejected';
 
 export default function SessionReadyPage() {
   const { id } = useParams<{ id: string }>();
@@ -24,6 +26,15 @@ export default function SessionReadyPage() {
   const [copied, setCopied] = useState(false);
   const [fullScreenQr, setFullScreenQr] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
+
+  // Inline approval controls
+  const [tab, setTab] = useState<FilterTab>('waiting');
+  const [approveAllOpen, setApproveAllOpen] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<any>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [lateOpen, setLateOpen] = useState(false);
+  const [empSearch, setEmpSearch] = useState('');
+  const [empResults, setEmpResults] = useState<any[]>([]);
 
   // Start modal
   const [startOpen, setStartOpen] = useState(false);
@@ -68,6 +79,37 @@ export default function SessionReadyPage() {
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [data?.joinDisplay?.expiresAt]);
+
+  useEffect(() => {
+    if (!lateOpen) return;
+    const t = setTimeout(async () => {
+      const qs = new URLSearchParams({ status: 'active', pageSize: '15' });
+      if (empSearch.trim()) qs.set('search', empSearch.trim());
+      const res = await fetch(`/api/admin/employees?${qs.toString()}`);
+      const d = await res.json();
+      if (res.ok) setEmpResults(d.employees || []);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [lateOpen, empSearch]);
+
+  async function postAction(payload: Record<string, any>, successMsg: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/sessions/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Action failed.');
+      toast(successMsg, 'success');
+      await load();
+    } catch (e: any) {
+      toast(e.message || 'Action failed.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function copyCode() {
     const code = data?.joinDisplay?.sessionCode;
@@ -122,6 +164,19 @@ export default function SessionReadyPage() {
     }
   }
 
+  async function confirmReject() {
+    if (!rejectTarget || rejectReason.trim().length < 3) {
+      toast('Enter a reason for rejecting this participant.', 'error');
+      return;
+    }
+    await postAction(
+      { action: 'reject', participantId: rejectTarget.id, reason: rejectReason.trim() },
+      `${rejectTarget.full_name} rejected.`
+    );
+    setRejectTarget(null);
+    setRejectReason('');
+  }
+
   if (loading && !data) {
     return (
       <div className="space-y-4">
@@ -141,6 +196,8 @@ export default function SessionReadyPage() {
   const session = data.session;
   const counts = data.counts;
   const joinDisplay = data.joinDisplay;
+  const participants: any[] = data.participants || [];
+  const filteredParticipants = participants.filter((p) => p.status === tab);
 
   if (fullScreenQr && joinDisplay) {
     return (
@@ -214,7 +271,7 @@ export default function SessionReadyPage() {
           {session.status === 'ready' && joinDisplay ? (
             <>
               <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-                <img src={joinDisplay.qrDataUrl} alt="Session join QR code" className="h-80 w-80" />
+                <img src={joinDisplay.qrDataUrl} alt="Session join QR code" className="h-72 w-72" />
               </div>
               <div className="space-y-2">
                 <p className="text-caption text-slate-500">Session code</p>
@@ -279,27 +336,192 @@ export default function SessionReadyPage() {
               )}
             </dl>
           </Card>
-
-          {session.status === 'ready' && (
-            <Link href={`/admin/sessions/${id}/approvals`} className="block">
-              <Card className="flex items-center justify-between transition-colors hover:bg-slate-50">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy/10 text-navy">
-                    <Users className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="text-card text-slate-900">Approve participants</div>
-                    <div className="text-caption text-slate-500">
-                      {counts.waiting} waiting, {counts.approved} approved
-                    </div>
-                  </div>
-                </div>
-                <Button size="sm">Open approvals</Button>
-              </Card>
-            </Link>
-          )}
         </div>
       </div>
+
+      {/* Inline Live Approvals & Rejections */}
+      {session.status === 'ready' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-section text-slate-900">Participants</h2>
+              <p className="text-caption text-slate-500">
+                Approve or reject participants right here as they scan the QR code.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setLateOpen(true)}>
+                <UserPlus className="h-4 w-4" /> Add latecomer
+              </Button>
+              {counts.waiting > 0 && (
+                <Button size="sm" onClick={() => setApproveAllOpen(true)}>
+                  Approve all ({counts.waiting})
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex gap-1 border-b border-slate-200">
+            {(['waiting', 'approved', 'rejected'] as FilterTab[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`px-4 py-2 text-body-desktop font-medium capitalize transition-colors ${
+                  tab === t ? 'border-b-2 border-navy text-navy' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {t} ({counts[t]})
+              </button>
+            ))}
+          </div>
+
+          {filteredParticipants.length === 0 ? (
+            <EmptyState
+              title={`No ${tab} participants`}
+              description={
+                tab === 'waiting'
+                  ? 'Employees who scan the QR code appear here automatically every few seconds.'
+                  : `No participants are in the ${tab} list yet.`
+              }
+            />
+          ) : (
+            <Card padding="none" className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-body-desktop">
+                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Department</th>
+                      <th className="px-4 py-3">Mobile</th>
+                      <th className="px-4 py-3">Joined</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredParticipants.map((p, idx) => (
+                      <tr key={p.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                        <td className="px-4 py-3 font-medium text-slate-900">{p.full_name}</td>
+                        <td className="px-4 py-3 text-slate-600">{p.department_name}</td>
+                        <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{p.mobile_number}</td>
+                        <td className="px-4 py-3 text-caption tabular-nums text-slate-500">{formatDateTimeIST(p.joined_at)}</td>
+                        <td className="px-4 py-3">
+                          <Pill status={p.status} />
+                          {p.rejection_reason && (
+                            <p className="mt-1 text-caption text-red-700">{p.rejection_reason}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex gap-2">
+                            {p.status === 'waiting' && (
+                              <Button
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => postAction({ action: 'approve', participantId: p.id }, `${p.full_name} approved.`)}
+                              >
+                                Approve
+                              </Button>
+                            )}
+                            {(p.status === 'waiting' || p.status === 'approved') && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => {
+                                  setRejectTarget(p);
+                                  setRejectReason('');
+                                }}
+                              >
+                                Reject
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={approveAllOpen}
+        onClose={() => setApproveAllOpen(false)}
+        onConfirm={async () => {
+          await postAction({ action: 'approve_all' }, `Approved ${counts.waiting} waiting participants.`);
+          setApproveAllOpen(false);
+        }}
+        title={`Approve all ${counts.waiting} waiting participants?`}
+        description="Confirm everyone waiting is physically present in the conference room."
+        confirmLabel="Approve all"
+        loading={busy}
+      />
+
+      <Dialog
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title={`Reject ${rejectTarget?.full_name || 'participant'}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRejectTarget(null)}>Cancel</Button>
+            <Button variant="danger" onClick={confirmReject} loading={busy}>Reject</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-body-desktop text-slate-600">
+            Rejected participants cannot rejoin this session. Enter a reason for the audit log.
+          </p>
+          <Input
+            label="Reason"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="e.g. Not present in the room"
+            required
+          />
+        </div>
+      </Dialog>
+
+      <Dialog open={lateOpen} onClose={() => setLateOpen(false)} title="Add latecomer">
+        <div className="space-y-4">
+          <Input
+            label="Search registered employee"
+            placeholder="Name or mobile number"
+            value={empSearch}
+            onChange={(e) => setEmpSearch(e.target.value)}
+          />
+          <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl ring-1 ring-slate-200">
+            {empResults.length === 0 ? (
+              <p className="p-4 text-center text-caption text-slate-500">No matching active employees</p>
+            ) : (
+              empResults.map((emp) => (
+                <div key={emp.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
+                  <div>
+                    <div className="text-body-desktop font-medium text-slate-900">{emp.full_name}</div>
+                    <div className="text-caption text-slate-500">
+                      {emp.department_name} · {emp.mobile_number}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      await postAction({ action: 'add_latecomer', employeeId: emp.id }, `${emp.full_name} added.`);
+                      setLateOpen(false);
+                    }}
+                  >
+                    Add
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog
         open={startOpen}
