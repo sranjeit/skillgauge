@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { QrCode } from 'lucide-react';
 import { EmployeeShell } from '@/components/shell/EmployeeShell';
 import { GaugeIcon } from '@/components/ui/Logo';
 import { Card } from '@/components/ui/Card';
@@ -11,16 +12,19 @@ import { PasscodeInput } from '@/components/ui/PasscodeInput';
 import { Button } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/Pill';
 import { Skeleton } from '@/components/ui/States';
+import { QrScanner, type QrScanResult } from '@/components/ui/QrScanner';
 
 type Step = 'entry' | 'new' | 'set_passcode' | 'login' | 'waiting';
 
 function JoinFlow() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const qrToken = searchParams.get('t') || '';
+  const initialQrToken = searchParams.get('t') || '';
 
   const [step, setStep] = useState<Step>('entry');
-  const [showCodeField, setShowCodeField] = useState(!qrToken);
+  const [qrToken, setQrToken] = useState(initialQrToken);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [showCodeField, setShowCodeField] = useState(false);
   const [sessionCode, setSessionCode] = useState('');
   const [mobile, setMobile] = useState('');
   const [fullName, setFullName] = useState('');
@@ -260,41 +264,111 @@ function JoinFlow() {
         )}
 
         {step === 'entry' && (
-          <form onSubmit={handleLookup} noValidate className="space-y-4">
-            <Input
-              id="join-mobile"
-              label="Mobile number"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              maxLength={10}
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              placeholder="10-digit mobile number"
+          scannerOpen ? (
+            <QrScanner
+              onClose={() => setScannerOpen(false)}
+              onDetected={(res: QrScanResult) => {
+                setScannerOpen(false);
+                setError(null);
+                if (res.qrToken) {
+                  setQrToken(res.qrToken);
+                  setShowCodeField(false);
+                } else if (res.sessionCode) {
+                  setSessionCode(res.sessionCode);
+                  setShowCodeField(true);
+                }
+              }}
             />
-            {showCodeField && (
-              <Input
-                id="join-code"
-                label="Session code"
-                maxLength={6}
-                value={sessionCode}
-                onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
-                placeholder="6-character code"
-                className="font-mono tracking-widest uppercase"
-              />
-            )}
-            <Button type="submit" fullWidth size="lg" disabled={busy}>
-              {busy ? 'Checking...' : 'Continue'}
-            </Button>
-            {qrToken && !showCodeField && (
-              <button
-                type="button"
-                onClick={() => setShowCodeField(true)}
-                className="w-full text-center text-xs font-medium text-navy underline"
-              >
-                Can&apos;t scan? Enter session code.
-              </button>
-            )}
-          </form>
+          ) : (
+            <form onSubmit={handleLookup} noValidate className="space-y-4">
+              {qrToken ? (
+                <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-2.5 ring-1 ring-emerald-200">
+                  <Pill status="approved" label="Session QR scanned" />
+                  <button
+                    type="button"
+                    onClick={() => { setQrToken(''); setScannerOpen(true); }}
+                    className="text-xs font-medium text-navy underline"
+                  >
+                    Rescan
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    fullWidth
+                    size="lg"
+                    onClick={() => { setError(null); setScannerOpen(true); }}
+                  >
+                    <QrCode className="h-5 w-5" aria-hidden="true" />
+                    Scan session QR code
+                  </Button>
+                  <div className="relative py-1">
+                    <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                      <div className="w-full border-t border-slate-200" />
+                    </div>
+                    <div className="relative flex justify-center text-xs">
+                      <span className="bg-white px-2.5 text-slate-500">or enter session code</span>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {(qrToken || showCodeField || sessionCode) ? (
+                <>
+                  <Input
+                    id="join-mobile"
+                    label="Mobile number"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    maxLength={10}
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value)}
+                    placeholder="10-digit mobile number"
+                  />
+                  {(!qrToken || showCodeField) && (
+                    <Input
+                      id="join-code"
+                      label="Session code"
+                      maxLength={6}
+                      value={sessionCode}
+                      onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
+                      placeholder="6-character code"
+                      className="font-mono tracking-widest uppercase"
+                    />
+                  )}
+                  <Button
+                    type="submit"
+                    variant={qrToken ? 'primary' : 'secondary'}
+                    fullWidth
+                    size="lg"
+                    disabled={busy}
+                  >
+                    {busy ? 'Checking...' : 'Continue'}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => setShowCodeField(true)}
+                >
+                  Enter 6-character session code
+                </Button>
+              )}
+
+              {qrToken && !showCodeField && (
+                <button
+                  type="button"
+                  onClick={() => setShowCodeField(true)}
+                  className="w-full text-center text-xs font-medium text-navy underline"
+                >
+                  Can&apos;t scan? Enter session code.
+                </button>
+              )}
+            </form>
+          )
         )}
 
         {step === 'new' && (
