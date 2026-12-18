@@ -180,8 +180,10 @@ export default function EmployeesPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not issue temporary code.');
       const targetName = resetConfirm.full_name;
+      const code = data.tempPasscode || data.tempCode;
+      if (!code) throw new Error('Temporary code was not returned.');
       setResetConfirm(null);
-      setTempCodeResult({ name: targetName, code: data.tempCode });
+      setTempCodeResult({ name: targetName, code });
       setCopied(false);
       toast('Temporary code issued.', 'success');
     } catch (e: any) {

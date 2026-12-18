@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Trophy, Volume2, VolumeX } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { Logo } from '@/components/ui/Logo';
+import { ConfirmDialog } from '@/components/ui/Dialog';
 import { formatElapsed } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
 
@@ -15,6 +16,8 @@ export default function BigScreenPage() {
   const [error, setError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
+  const [endOpen, setEndOpen] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const offsetMsRef = useRef(0);
   const warned5mRef = useRef(false);
@@ -85,6 +88,26 @@ export default function BigScreenPage() {
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [data]);
+
+  async function handleEndExam() {
+    setEnding(true);
+    try {
+      const res = await fetch(`/api/admin/sessions/${sessionId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'close' }),
+      });
+      if (!res.ok) {
+        const j = await res.json();
+        setError(j.error || 'Could not end exam.');
+      } else {
+        setEndOpen(false);
+        await loadData();
+      }
+    } finally {
+      setEnding(false);
+    }
+  }
 
   const bg = darkMode ? 'bg-navy-projector text-white' : 'bg-slate-50 text-slate-900';
   const cardBg = darkMode ? 'bg-navy/70 ring-1 ring-white/10' : 'bg-white ring-1 ring-slate-200';
@@ -224,9 +247,18 @@ export default function BigScreenPage() {
                 {darkMode ? 'Light' : 'Dark'}
               </button>
             </div>
-            <Link href={`/admin/sessions/${sessionId}`} className={`${btnCls} justify-center`}>
-              Exit
-            </Link>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEndOpen(true)}
+                className="inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-body-desktop font-medium text-white hover:bg-red-700 transition-colors"
+              >
+                End exam
+              </button>
+              <Link href={`/admin/sessions/${sessionId}`} className={`${btnCls} justify-center`}>
+                Exit
+              </Link>
+            </div>
           </div>
         </div>
       </div>
@@ -292,6 +324,17 @@ export default function BigScreenPage() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={endOpen}
+        onClose={() => setEndOpen(false)}
+        onConfirm={handleEndExam}
+        title="End exam now"
+        description="Any remaining in-progress participants will be auto-submitted using their saved answers, and the summary screen will appear."
+        confirmLabel="End exam"
+        danger
+        loading={ending}
+      />
     </div>
   );
 }

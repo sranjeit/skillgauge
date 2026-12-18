@@ -164,8 +164,26 @@ export default function ReportsPage() {
 
       <Card padding="sm">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input label="From date" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-          <Input label="To date" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          <Input
+            label="From date"
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            onClick={(e) => {
+              try { e.currentTarget.showPicker?.(); } catch { /* ignore */ }
+            }}
+            className="cursor-pointer [color-scheme:light]"
+          />
+          <Input
+            label="To date"
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            onClick={(e) => {
+              try { e.currentTarget.showPicker?.(); } catch { /* ignore */ }
+            }}
+            className="cursor-pointer [color-scheme:light]"
+          />
           <Select label="Department" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
             <option value="all">All departments</option>
             {departments.map((d) => (

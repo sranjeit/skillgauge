@@ -44,11 +44,6 @@ export default function SessionApprovalsPage() {
   // Approve all confirm
   const [approveAllOpen, setApproveAllOpen] = useState(false);
 
-  // Add latecomer dialog
-  const [lateOpen, setLateOpen] = useState(false);
-  const [empSearch, setEmpSearch] = useState('');
-  const [empResults, setEmpResults] = useState<any[]>([]);
-
   const load = useCallback(async () => {
     try {
       const res = await fetch(`/api/admin/sessions/${id}`);
@@ -70,18 +65,6 @@ export default function SessionApprovalsPage() {
     const timer = setInterval(load, 4000);
     return () => clearInterval(timer);
   }, [load]);
-
-  useEffect(() => {
-    if (!lateOpen) return;
-    const t = setTimeout(async () => {
-      const qs = new URLSearchParams({ status: 'active', pageSize: '15' });
-      if (empSearch.trim()) qs.set('search', empSearch.trim());
-      const res = await fetch(`/api/admin/employees?${qs.toString()}`);
-      const d = await res.json();
-      if (res.ok) setEmpResults(d.employees || []);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [lateOpen, empSearch]);
 
   async function postAction(payload: Record<string, any>, successMsg: string) {
     setBusy(true);
@@ -128,7 +111,6 @@ export default function SessionApprovalsPage() {
           {session && <p className="text-body-desktop text-slate-500">{session.exam_name}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setLateOpen(true)}>Add latecomer</Button>
           {counts.waiting > 0 && (
             <Button onClick={() => setApproveAllOpen(true)}>Approve all ({counts.waiting})</Button>
           )}
@@ -266,42 +248,6 @@ export default function SessionApprovalsPage() {
         </div>
       </Dialog>
 
-      <Dialog open={lateOpen} onClose={() => setLateOpen(false)} title="Add latecomer">
-        <div className="space-y-4">
-          <Input
-            label="Search registered employee"
-            placeholder="Name or mobile number"
-            value={empSearch}
-            onChange={(e) => setEmpSearch(e.target.value)}
-          />
-          <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl ring-1 ring-slate-200">
-            {empResults.length === 0 ? (
-              <p className="p-4 text-center text-caption text-slate-500">No matching active employees</p>
-            ) : (
-              empResults.map((emp) => (
-                <div key={emp.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
-                  <div>
-                    <div className="text-body-desktop font-medium text-slate-900">{emp.full_name}</div>
-                    <div className="text-caption text-slate-500">
-                      {emp.department_name} · {emp.mobile_number}
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    onClick={async () => {
-                      await postAction({ action: 'add_latecomer', employeeId: emp.id }, `${emp.full_name} added.`);
-                      setLateOpen(false);
-                    }}
-                  >
-                    Add
-                  </Button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </Dialog>
     </div>
   );
 }
