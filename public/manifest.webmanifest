@@ -2,7 +2,7 @@
   "name": "SkillGauge",
   "short_name": "SkillGauge",
   "description": "Employee MCQ examination system",
-  "start_url": "/join",
+  "start_url": "/employee/dashboard",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

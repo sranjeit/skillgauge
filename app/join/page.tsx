@@ -60,12 +60,32 @@ function JoinFlow() {
   const [empInfo, setEmpInfo] = useState<EmpInfo | null>(null);
   const [statusData, setStatusData] = useState<any>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [isSignedIn, setIsSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   }, []);
+
+  // If user is already signed in and opens /join without a QR token or code, send them straight to Dashboard
+  useEffect(() => {
+    let active = true;
+    fetch('/api/employee/profile')
+      .then((res) => {
+        if (!active) return;
+        if (res.ok) {
+          setIsSignedIn(true);
+          if (!initialQrToken && initialCode.length < 6) {
+            router.replace('/employee/dashboard');
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [initialQrToken, initialCode, router]);
 
   // Auto-detect already-authenticated employee when QR token or session code is present
   const tryAuthenticatedLookup = useCallback(async (token: string, code: string) => {
@@ -437,11 +457,11 @@ function JoinFlow() {
     d.name.toLowerCase().includes(deptSearch.trim().toLowerCase()),
   );
 
-  const returnJoinUrl = qrToken
-    ? `/join?t=${encodeURIComponent(qrToken)}`
+  const signInHref = qrToken
+    ? `/employee/login?next=${encodeURIComponent(`/join?t=${encodeURIComponent(qrToken)}`)}`
     : sessionCode
-      ? `/join?code=${encodeURIComponent(sessionCode.trim().toUpperCase())}`
-      : '/join';
+      ? `/employee/login?next=${encodeURIComponent(`/join?code=${encodeURIComponent(sessionCode.trim().toUpperCase())}`)}`
+      : '/employee/login';
 
   if (step === 'waiting') {
     const pStatus = statusData?.participantStatus || 'waiting';
@@ -845,11 +865,11 @@ function JoinFlow() {
         )}
       </Card>
 
-      {step !== 'authenticated' && (
+      {!isSignedIn && step !== 'authenticated' && (
         <p className="text-center text-sm text-slate-600">
           Already have an account?{' '}
           <Link
-            href={`/employee/login?next=${encodeURIComponent(returnJoinUrl)}`}
+            href={signInHref}
             className="font-medium text-navy underline"
           >
             Sign in

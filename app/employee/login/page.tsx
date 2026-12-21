@@ -16,7 +16,11 @@ import { useToast } from '@/components/ui/Toast';
 function safeNextPath(raw: string | null): string {
   if (!raw) return '/employee/dashboard';
   if (raw.startsWith('/') && !raw.startsWith('//')) {
-    if (raw.startsWith('/join') || raw.startsWith('/exam/') || raw.startsWith('/employee/')) {
+    // Only return to /join if an actual QR token (?t=) or session code (?code=) was carried over
+    if (raw.startsWith('/join?') && (raw.includes('t=') || raw.includes('code='))) {
+      return raw;
+    }
+    if (raw.startsWith('/exam/') || raw.startsWith('/employee/dashboard') || raw.startsWith('/employee/exams') || raw.startsWith('/employee/profile')) {
       return raw;
     }
   }
@@ -140,7 +144,7 @@ function EmployeeLoginForm() {
         return;
       }
       toast.push('success', 'Signed in');
-      router.push(nextPath);
+      router.replace(nextPath);
     } catch {
       setFormErr("Couldn't reach the server. Check your connection and try again.");
     } finally {
