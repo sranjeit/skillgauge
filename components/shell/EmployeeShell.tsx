@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Home, BookOpen, User } from 'lucide-react';
 import { OfflineBanner } from '@/components/ui/States';
 import { PwaSplash } from '@/components/ui/PwaSplash';
+import { InstallPwaBanner } from '@/components/ui/InstallPwaBanner';
 
 const EMP_NAV = [
   { href: '/employee/dashboard', label: 'Home', Icon: Home },
@@ -31,6 +32,7 @@ export function EmployeeShell({
           showBottomNav ? 'pb-28' : ''
         }`}
       >
+        <InstallPwaBanner />
         <div className="flex flex-1 flex-col">{children}</div>
         <footer className="mt-8 pt-4 text-center text-[11px] font-medium text-slate-400">
           Designed &amp; Developed by Power Plant - C&amp;I Team
