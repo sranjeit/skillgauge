@@ -278,10 +278,14 @@ export default function AdminLoginPage() {
           </p>
         </div>
 
-        {/* Bottom Subtle Credit */}
-        <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-6 text-xs text-slate-400">
-          <span className="font-medium text-slate-300">Power Plant · C&amp;I Team</span>
-          <span>SkillGauge Platform</span>
+        {/* Bottom Executive Attribution */}
+        <div className="relative z-10 space-y-1.5 border-t border-white/10 pt-6">
+          <p className="text-[13px] font-medium leading-relaxed text-slate-200">
+            An initiative by Zonal Head &mdash; Power Plant, Central Utility, CPT &amp; Environment
+          </p>
+          <p className="text-xs text-slate-400">
+            Developed by Power Plant &middot; C&amp;I Team
+          </p>
         </div>
       </section>
 
@@ -342,10 +346,16 @@ export default function AdminLoginPage() {
           </div>
         </div>
 
-        {/* Bottom Row: Mobile credit / subtle desktop spacer */}
-        <div className="text-center text-xs text-slate-400 lg:text-left">
-          <span className="lg:hidden">Power Plant · C&amp;I Team</span>
+        {/* Bottom Row: Mobile attribution / desktop spacer */}
+        <div className="space-y-1 text-center lg:hidden">
+          <p className="text-xs font-medium leading-relaxed text-slate-600">
+            An initiative by Zonal Head &mdash; Power Plant, Central Utility, CPT &amp; Environment
+          </p>
+          <p className="text-[11px] text-slate-400">
+            Developed by Power Plant &middot; C&amp;I Team
+          </p>
         </div>
+        <div className="hidden lg:block" aria-hidden="true" />
       </section>
     </main>
   );
