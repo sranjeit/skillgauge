@@ -254,15 +254,26 @@ export default function AdminLoginPage() {
           </defs>
         </svg>
 
-        {/* Top Brand Mark */}
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/20 backdrop-blur-md">
-            <GaugeIcon size={24} variant="white" />
+        {/* Top Row: Brand Mark + Executive Initiative Attribution */}
+        <div className="relative z-10 flex items-start justify-between gap-6">
+          <div className="flex shrink-0 items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/20 backdrop-blur-md">
+              <GaugeIcon size={24} variant="white" />
+            </div>
+            <span className="text-xl font-semibold tracking-tight">
+              <span className="text-white">Skill</span>
+              <span className="text-sky-300">Gauge</span>
+            </span>
           </div>
-          <span className="text-xl font-semibold tracking-tight">
-            <span className="text-white">Skill</span>
-            <span className="text-sky-300">Gauge</span>
-          </span>
+
+          <div className="max-w-[320px] border-r-2 border-sky-400/60 pr-3.5 text-right">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sky-300/90">
+              An initiative by Zonal Head
+            </p>
+            <p className="mt-0.5 text-xs font-medium leading-snug text-slate-200">
+              Power Plant, Central Utility, CPT &amp; Environment
+            </p>
+          </div>
         </div>
 
         {/* Center Minimalist Statement */}
@@ -278,13 +289,10 @@ export default function AdminLoginPage() {
           </p>
         </div>
 
-        {/* Bottom Executive Attribution */}
-        <div className="relative z-10 space-y-1.5 border-t border-white/10 pt-6">
-          <p className="text-[13px] font-medium leading-relaxed text-slate-200">
-            An initiative by Zonal Head &mdash; Power Plant, Central Utility, CPT &amp; Environment
-          </p>
-          <p className="text-xs text-slate-400">
-            Developed by Power Plant &middot; C&amp;I Team
+        {/* Bottom Credit */}
+        <div className="relative z-10 border-t border-white/10 pt-6">
+          <p className="text-xs font-medium text-slate-400">
+            Developed by Power Plant - C&amp;I Team
           </p>
         </div>
       </section>
@@ -346,13 +354,13 @@ export default function AdminLoginPage() {
           </div>
         </div>
 
-        {/* Bottom Row: Mobile attribution / desktop spacer */}
+        {/* Bottom Row: Mobile credit / desktop spacer */}
         <div className="space-y-1 text-center lg:hidden">
           <p className="text-xs font-medium leading-relaxed text-slate-600">
             An initiative by Zonal Head &mdash; Power Plant, Central Utility, CPT &amp; Environment
           </p>
           <p className="text-[11px] text-slate-400">
-            Developed by Power Plant &middot; C&amp;I Team
+            Developed by Power Plant - C&amp;I Team
           </p>
         </div>
         <div className="hidden lg:block" aria-hidden="true" />
