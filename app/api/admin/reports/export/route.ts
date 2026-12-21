@@ -9,15 +9,15 @@ export async function GET(request: NextRequest) {
   try {
     const admin = await requireAdminApi();
     const { searchParams } = new URL(request.url);
-    const dateFrom = searchParams.get('dateFrom') || '';
-    const dateTo = searchParams.get('dateTo') || '';
+    const dateFrom = searchParams.get('dateFrom') || searchParams.get('from') || '';
+    const dateTo = searchParams.get('dateTo') || searchParams.get('to') || '';
     const departmentId = searchParams.get('departmentId') || 'all';
     const examId = searchParams.get('examId') || 'all';
 
     const supabase = createSupabaseServiceClient();
     let q = supabase
       .from('exam_results')
-      .select('score_percentage, is_passed, is_corrected, computed_at, employees(full_name, mobile_number, department_id, departments(name)), exams(name), exam_sessions(name)')
+      .select('score_percentage, is_passed, is_corrected, computed_at, employees(employee_code, full_name, mobile_number, department_id, departments(name)), exams(name), exam_sessions(name)')
       .order('computed_at', { ascending: false })
       .limit(5000);
 
@@ -34,11 +34,12 @@ export async function GET(request: NextRequest) {
     );
 
     const rows = [
-      ['Date', 'Exam', 'Session', 'Employee Name', 'Mobile', 'Department', 'Score %', 'Result', 'Corrected'],
+      ['Date', 'Exam', 'Session', 'Employee ID', 'Employee Name', 'Mobile', 'Department', 'Score %', 'Result', 'Corrected'],
       ...filtered.map((r: any) => [
         new Date(r.computed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
         r.exams?.name || '',
         r.exam_sessions?.name || '',
+        r.employees?.employee_code || '',
         r.employees?.full_name || '',
         isSuper ? r.employees?.mobile_number : maskMobile(r.employees?.mobile_number || ''),
         r.employees?.departments?.name || '',

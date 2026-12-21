@@ -7,15 +7,18 @@ export async function GET(request: NextRequest) {
   try {
     const admin = await requireAdminApi();
     const { searchParams } = new URL(request.url);
-    const dateFrom = searchParams.get('dateFrom') || '';
-    const dateTo = searchParams.get('dateTo') || '';
+    const type = searchParams.get('type') || 'attempts';
+    const dateFrom = searchParams.get('dateFrom') || searchParams.get('from') || '';
+    const dateTo = searchParams.get('dateTo') || searchParams.get('to') || '';
     const departmentId = searchParams.get('departmentId') || 'all';
     const examId = searchParams.get('examId') || 'all';
 
     const supabase = createSupabaseServiceClient();
     let resQuery = supabase
       .from('exam_results')
-      .select('id, attempt_id, employee_id, exam_id, session_id, score_percentage, is_passed, original_score_percentage, original_is_passed, is_corrected, computed_at, employees(full_name, mobile_number, department_id, departments(name)), exams(name), exam_sessions(name)')
+      .select(
+        'id, attempt_id, employee_id, exam_id, session_id, score_percentage, is_passed, original_score_percentage, original_is_passed, is_corrected, computed_at, employees(employee_code, full_name, mobile_number, department_id, departments(name)), exams(name), exam_sessions(name), exam_attempts(score_correct, score_wrong, score_unanswered)',
+      )
       .order('computed_at', { ascending: false })
       .limit(1000);
 
@@ -40,6 +43,7 @@ export async function GET(request: NextRequest) {
       id: r.id,
       attempt_id: r.attempt_id,
       employee_id: r.employee_id,
+      employee_code: r.employees?.employee_code || null,
       employee_name: r.employees?.full_name || 'Unknown',
       mobile_number: isSuper ? r.employees?.mobile_number : maskMobile(r.employees?.mobile_number || ''),
       department_id: r.employees?.department_id,
@@ -47,6 +51,9 @@ export async function GET(request: NextRequest) {
       exam_id: r.exam_id,
       exam_name: r.exams?.name || 'Unknown',
       session_name: r.exam_sessions?.name || 'Session',
+      score_correct: r.exam_attempts?.score_correct ?? 0,
+      score_wrong: r.exam_attempts?.score_wrong ?? 0,
+      score_unanswered: r.exam_attempts?.score_unanswered ?? 0,
       score_percentage: Number(r.score_percentage),
       original_score_percentage: Number(r.original_score_percentage),
       is_passed: r.is_passed,
@@ -69,14 +76,18 @@ export async function GET(request: NextRequest) {
       else d.failed += 1;
       deptTotals.set(a.department_id, d);
     }
-    const departmentWise = Array.from(deptTotals.values()).map((d) => ({
-      department_name: d.name,
-      appeared: d.appeared.size,
-      passed: d.passed.size,
-      failed: d.failed,
-      pending: Math.max(0, d.totalEmp - d.passed.size),
-      pass_pct: d.appeared.size > 0 ? Math.round((d.passed.size / d.appeared.size) * 10000) / 100 : 0,
-    }));
+    const departmentWise = Array.from(deptTotals.values()).map((d) => {
+      const pct = d.appeared.size > 0 ? Math.round((d.passed.size / d.appeared.size) * 10000) / 100 : 0;
+      return {
+        department_name: d.name,
+        appeared: d.appeared.size,
+        passed: d.passed.size,
+        failed: d.failed,
+        pending: Math.max(0, d.totalEmp - d.passed.size),
+        pass_pct: pct,
+        pass_percentage: pct,
+      };
+    });
 
     // Exam-wise summary
     const examSessionsCount = new Map<string, number>();
@@ -100,30 +111,63 @@ export async function GET(request: NextRequest) {
     }));
 
     // Employee-wise summary
-    const empMap = new Map<string, { employee_name: string; mobile_number: string; department_name: string; attempts: number; highest: number; latest: number; latest_at: string }>();
+    const empMap = new Map<
+      string,
+      {
+        employee_id: string;
+        employee_code: string | null;
+        employee_name: string;
+        mobile_number: string;
+        department_name: string;
+        attempts: number;
+        highest: number;
+        highest_score: number;
+        latest: number;
+        latest_score: number;
+        latest_at: string;
+      }
+    >();
     for (const a of perAttempt) {
       const cur = empMap.get(a.employee_id);
       if (!cur) {
         empMap.set(a.employee_id, {
+          employee_id: a.employee_id,
+          employee_code: a.employee_code,
           employee_name: a.employee_name,
           mobile_number: a.mobile_number,
           department_name: a.department_name,
           attempts: 1,
           highest: a.score_percentage,
+          highest_score: a.score_percentage,
           latest: a.score_percentage,
+          latest_score: a.score_percentage,
           latest_at: a.computed_at,
         });
       } else {
         cur.attempts += 1;
-        if (a.score_percentage > cur.highest) cur.highest = a.score_percentage;
+        if (a.score_percentage > cur.highest) {
+          cur.highest = a.score_percentage;
+          cur.highest_score = a.score_percentage;
+        }
       }
     }
 
+    const employeeWise = Array.from(empMap.values());
+    const rows =
+      type === 'department'
+        ? departmentWise
+        : type === 'exam'
+          ? examWise
+          : type === 'employee'
+            ? employeeWise
+            : perAttempt;
+
     return NextResponse.json({
+      rows,
       perAttempt,
       departmentWise,
       examWise,
-      employeeWise: Array.from(empMap.values()),
+      employeeWise,
     });
   } catch (err: any) {
     if (err instanceof UnauthorizedError) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
