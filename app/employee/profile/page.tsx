@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/Input';
 import { PasscodeInput } from '@/components/ui/PasscodeInput';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorState, Skeleton } from '@/components/ui/States';
+import { InstallPwaBanner } from '@/components/ui/InstallPwaBanner';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateIST } from '@/lib/format';
 
@@ -283,6 +284,8 @@ export default function EmployeeProfilePage() {
                 </div>
                 <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
               </button>
+
+              <InstallPwaBanner variant="row" />
             </Card>
           </section>
 
