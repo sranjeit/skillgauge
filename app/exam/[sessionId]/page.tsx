@@ -92,6 +92,8 @@ export default function ExamPage() {
   const offsetMsRef = useRef(0);
   const currentOrderRef = useRef<number | null>(null);
   const attemptIdRef = useRef<string | null>(null);
+  const hasStateRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const flushingRef = useRef(false);
   const versionCounterRef = useRef<number>(Date.now());
 
@@ -164,6 +166,10 @@ export default function ExamPage() {
 
   const loadState = useCallback(
     async (targetQ?: number, preserveSelection = false) => {
+      const seq = ++loadSeqRef.current;
+      if (targetQ !== undefined) {
+        currentOrderRef.current = targetQ;
+      }
       try {
         if (attemptIdRef.current && Object.keys(readQueue(attemptIdRef.current)).length > 0) {
           await flushQueue(attemptIdRef.current);
@@ -172,6 +178,10 @@ export default function ExamPage() {
         const qs = qNum ? `&q=${qNum}` : '';
         const res = await fetch(`/api/exam/state?sessionId=${sessionId}${qs}`);
         const data = await res.json();
+
+        // Ignore stale responses if a newer navigation/load started while this request was in flight
+        if (seq !== loadSeqRef.current) return;
+
         if (!res.ok) {
           setLoadError(data.error || 'Could not load your exam.');
           return;
@@ -181,6 +191,7 @@ export default function ExamPage() {
         if (data.serverNow) {
           offsetMsRef.current = new Date(data.serverNow).getTime() - Date.now();
         }
+        hasStateRef.current = true;
         setState(data);
         if (data.phase === 'question') {
           attemptIdRef.current = data.attemptId;
@@ -209,14 +220,15 @@ export default function ExamPage() {
           }
         }
       } catch {
+        if (seq !== loadSeqRef.current) return;
         setIsOnline(false);
-        setSaveStatus((prev) => (prev === 'saving' || pendingCount > 0 ? 'offline' : 'offline'));
-        if (!state) {
+        setSaveStatus('offline');
+        if (!hasStateRef.current) {
           setLoadError('Connection issue. Check your network and try again.');
         }
       }
     },
-    [sessionId, flushQueue, pendingCount, state],
+    [sessionId, flushQueue],
   );
 
   // Initial load & 10s reconciliation heartbeat
@@ -352,6 +364,7 @@ export default function ExamPage() {
   // Auto-save immediately on option selection
   async function handleSelectOption(letter: OptionLetter) {
     if (!state?.question) return;
+    const questionOrder = state.questionNumber;
     setSelected(letter);
     setError(null);
     const ok = await persistMutation({
@@ -361,13 +374,14 @@ export default function ExamPage() {
       isSkipped: false,
       isMarkedForReview: marked,
     });
-    if (ok) {
-      await loadState(state.questionNumber, true);
+    if (ok && currentOrderRef.current === questionOrder) {
+      await loadState(questionOrder, true);
     }
   }
 
   async function handleToggleMarkForReview() {
     if (!state?.question) return;
+    const questionOrder = state.questionNumber;
     const nextMarked = !marked;
     setMarked(nextMarked);
     setError(null);
@@ -378,13 +392,14 @@ export default function ExamPage() {
       isSkipped: !selected,
       isMarkedForReview: nextMarked,
     });
-    if (ok) {
-      await loadState(state.questionNumber, true);
+    if (ok && currentOrderRef.current === questionOrder) {
+      await loadState(questionOrder, true);
     }
   }
 
   async function handleClearResponse() {
     if (!state?.question || !selected) return;
+    const questionOrder = state.questionNumber;
     setSelected(null);
     setError(null);
     const ok = await persistMutation({
@@ -395,8 +410,8 @@ export default function ExamPage() {
       isMarkedForReview: marked,
       clearResponse: true,
     });
-    if (ok) {
-      await loadState(state.questionNumber, true);
+    if (ok && currentOrderRef.current === questionOrder) {
+      await loadState(questionOrder, true);
     }
   }
 
