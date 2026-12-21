@@ -114,6 +114,56 @@ function JoinFlow() {
     return () => clearInterval(t);
   }, [step, sessionInfo?.id, router]);
 
+  // Auto-poll registration approval while employee waits on pending_approval screen
+  useEffect(() => {
+    if (step !== 'pending_approval' || !mobile) return;
+    const pollApproval = async () => {
+      try {
+        const res = await fetch('/api/employee/set-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mobile, action: 'status' }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const emp = data.employee;
+        if (!emp) return;
+        if (emp.accountStatus === 'rejected') {
+          setEmpInfo({
+            employeeCode: emp.employeeCode,
+            fullName: emp.fullName,
+            departmentName: emp.departmentName,
+            accountStatus: emp.accountStatus,
+            registeredAt: emp.registeredAt,
+            rejectionReason: emp.rejectionReason,
+          });
+          setStep('rejected_account');
+        } else if (emp.accountStatus === 'active') {
+          setEmpInfo({
+            employeeCode: emp.employeeCode,
+            fullName: emp.fullName,
+            departmentName: emp.departmentName,
+            accountStatus: emp.accountStatus,
+            registeredAt: emp.registeredAt,
+          });
+          if (!emp.hasPasscode) {
+            setPasscode('');
+            setConfirmPasscode('');
+            setStep(data.sessionOpen ? 'set_passcode' : 'set_pin_only');
+          } else if (data.sessionOpen) {
+            setStep('login');
+          } else {
+            router.push('/employee/login');
+          }
+        }
+      } catch {
+        // Ignore transient network errors while polling
+      }
+    };
+    const t = setInterval(pollApproval, 3000);
+    return () => clearInterval(t);
+  }, [step, mobile, router]);
+
   async function handleLookup(e: FormEvent) {
     e.preventDefault();
     const cleanMobile = mobile.replace(/\D/g, '');

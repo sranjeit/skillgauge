@@ -32,6 +32,8 @@ export default function SessionReadyPage() {
   const [approveAllOpen, setApproveAllOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<any>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectRegTarget, setRejectRegTarget] = useState<any>(null);
+  const [rejectRegReason, setRejectRegReason] = useState('');
 
   // Start modal
   const [startOpen, setStartOpen] = useState(false);
@@ -61,7 +63,7 @@ export default function SessionReadyPage() {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 4000);
+    const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -182,6 +184,7 @@ export default function SessionReadyPage() {
   const counts = data.counts;
   const joinDisplay = data.joinDisplay;
   const participants: any[] = data.participants || [];
+  const pendingRegistrations: any[] = data.pendingRegistrations || [];
   const filteredParticipants = participants.filter((p) => p.status === tab);
 
   if (fullScreenQr && joinDisplay) {
@@ -324,6 +327,94 @@ export default function SessionReadyPage() {
         </div>
       </div>
 
+      {/* Live New Employee Registrations (same-page real-time approval) */}
+      {pendingRegistrations.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-amber-500" aria-hidden="true" />
+                <h2 className="text-section text-amber-950">
+                  New registrations awaiting verification ({pendingRegistrations.length})
+                </h2>
+              </div>
+              <p className="text-caption text-amber-900">
+                First-time employees who scanned this QR appear here live. Once approved, their phone prompts them to create a 4-digit PIN and join the waiting list below.
+              </p>
+            </div>
+            {pendingRegistrations.length > 1 && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  postAction(
+                    { action: 'approve_all_registrations' },
+                    `Approved ${pendingRegistrations.length} new registrations.`,
+                  )
+                }
+              >
+                Approve all ({pendingRegistrations.length})
+              </Button>
+            )}
+          </div>
+
+          <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-amber-200/80">
+            <table className="w-full text-left text-body-desktop">
+              <thead className="border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5">Employee ID</th>
+                  <th className="px-4 py-2.5">Name</th>
+                  <th className="px-4 py-2.5">Department</th>
+                  <th className="px-4 py-2.5">Mobile</th>
+                  <th className="px-4 py-2.5">Submitted</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pendingRegistrations.map((reg) => (
+                  <tr key={reg.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-2.5 font-mono text-xs font-semibold text-navy">{reg.employee_code}</td>
+                    <td className="px-4 py-2.5 font-medium text-slate-900">{reg.full_name}</td>
+                    <td className="px-4 py-2.5 text-slate-600">{reg.department_name}</td>
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-slate-700">{reg.mobile_number}</td>
+                    <td className="px-4 py-2.5 text-caption tabular-nums text-slate-500">
+                      {formatDateTimeIST(reg.registered_at)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex gap-2">
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            postAction(
+                              { action: 'approve_registration', employeeId: reg.id },
+                              `${reg.full_name} (${reg.employee_code}) approved. They can now set their PIN.`,
+                            )
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => {
+                            setRejectRegTarget(reg);
+                            setRejectRegReason('');
+                          }}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       {/* Inline Live Approvals & Rejections */}
       {session.status === 'ready' && (
         <div className="space-y-4">
@@ -373,6 +464,7 @@ export default function SessionReadyPage() {
                 <table className="w-full text-left text-body-desktop">
                   <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
                     <tr>
+                      <th className="px-4 py-3">Employee ID</th>
                       <th className="px-4 py-3">Name</th>
                       <th className="px-4 py-3">Department</th>
                       <th className="px-4 py-3">Mobile</th>
@@ -384,6 +476,7 @@ export default function SessionReadyPage() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredParticipants.map((p, idx) => (
                       <tr key={p.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">{p.employee_code || '—'}</td>
                         <td className="px-4 py-3 font-medium text-slate-900">{p.full_name}</td>
                         <td className="px-4 py-3 text-slate-600">{p.department_name}</td>
                         <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{p.mobile_number}</td>
@@ -442,6 +535,44 @@ export default function SessionReadyPage() {
         confirmLabel="Approve all"
         loading={busy}
       />
+
+      <Dialog
+        open={Boolean(rejectRegTarget)}
+        onClose={() => setRejectRegTarget(null)}
+        title={`Reject registration for ${rejectRegTarget?.full_name || 'employee'}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRejectRegTarget(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={async () => {
+                if (!rejectRegTarget) return;
+                await postAction(
+                  { action: 'reject_registration', employeeId: rejectRegTarget.id, reason: rejectRegReason.trim() },
+                  `${rejectRegTarget.full_name} registration rejected.`,
+                );
+                setRejectRegTarget(null);
+                setRejectRegReason('');
+              }}
+            >
+              Reject registration
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-body-desktop text-slate-600">
+            Rejected accounts cannot join examinations and Employee ID ({rejectRegTarget?.employee_code || '—'}) will not be reused.
+          </p>
+          <Input
+            label="Reason (optional)"
+            value={rejectRegReason}
+            onChange={(e) => setRejectRegReason(e.target.value)}
+            placeholder="e.g. Incorrect details or not an employee"
+          />
+        </div>
+      </Dialog>
 
       <Dialog
         open={Boolean(rejectTarget)}

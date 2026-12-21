@@ -21,12 +21,15 @@ export async function POST(request: NextRequest) {
     const ipHmac = getClientIpHmac(request);
     const supabase = createSupabaseServiceClient();
 
-    const { data: rl } = await supabase.rpc('record_join_attempt', {
-      p_mobile_hmac: mobileHmac,
-      p_ip_hmac: ipHmac,
-    });
-    if (rl && !(rl as any).allowed) {
-      return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes.' }, { status: 429 });
+    // Only consume rate-limit quota on actual PIN-setting writes, not live status polling
+    if (action === 'set_pin') {
+      const { data: rl } = await supabase.rpc('record_join_attempt', {
+        p_mobile_hmac: mobileHmac,
+        p_ip_hmac: ipHmac,
+      });
+      if (rl && !(rl as any).allowed) {
+        return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes.' }, { status: 429 });
+      }
     }
 
     const { data: emp } = await supabase

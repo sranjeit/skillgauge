@@ -51,7 +51,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       }
     }
 
-    const [{ data: participants }, { data: attempts }] = await Promise.all([
+    const [{ data: participants }, { data: attempts }, { data: pendingRegs }] = await Promise.all([
       supabase
         .from('session_participants')
         .select('id, employee_id, status, is_latecomer, join_source, joined_at, approved_at, rejected_at, rejection_reason, last_seen_at, employees(employee_code, full_name, mobile_number, departments(name))')
@@ -61,6 +61,12 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
         .from('exam_attempts')
         .select('participant_id, status, current_question_order, answered_count')
         .eq('session_id', sessionId),
+      supabase
+        .from('employees')
+        .select('id, employee_code, full_name, mobile_number, registered_at, account_status, departments(name)')
+        .eq('registered_session_id', sessionId)
+        .eq('account_status', 'pending_approval')
+        .order('registered_at', { ascending: false }),
     ]);
 
     const attemptMap = new Map((attempts || []).map((a) => [a.participant_id, a]));
@@ -88,7 +94,18 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       };
     });
 
+    const pendingRegistrations = (pendingRegs || []).map((e: any) => ({
+      id: e.id,
+      employee_code: e.employee_code,
+      full_name: e.full_name,
+      department_name: e.departments?.name || 'Unknown',
+      mobile_number: isSuperAdmin ? e.mobile_number : maskMobile(e.mobile_number || ''),
+      account_status: e.account_status,
+      registered_at: e.registered_at,
+    }));
+
     const counts = {
+      pendingRegistrations: pendingRegistrations.length,
       waiting: formatted.filter((p) => p.status === 'waiting').length,
       approved: formatted.filter((p) => p.status === 'approved').length,
       rejected: formatted.filter((p) => p.status === 'rejected').length,
@@ -99,6 +116,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       session: { ...session, exam_name: (session as any).exams?.name || 'Unknown' },
       joinDisplay,
       participants: formatted,
+      pendingRegistrations,
       counts,
     });
   } catch (err: any) {
@@ -113,6 +131,43 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const sessionId = params.id;
     const body = await request.json();
     const supabase = createSupabaseServiceClient();
+
+    if (body.action === 'approve_registration') {
+      const { data, error } = await supabase.rpc('approve_employee_registration', {
+        p_employee_id: body.employeeId,
+        p_admin_id: admin.id,
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ result: data });
+    }
+
+    if (body.action === 'reject_registration') {
+      const { data, error } = await supabase.rpc('reject_employee_registration', {
+        p_employee_id: body.employeeId,
+        p_admin_id: admin.id,
+        p_reason: typeof body.reason === 'string' ? body.reason.trim() || null : null,
+      });
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ result: data });
+    }
+
+    if (body.action === 'approve_all_registrations') {
+      const { data: pendingList } = await supabase
+        .from('employees')
+        .select('id')
+        .eq('registered_session_id', sessionId)
+        .eq('account_status', 'pending_approval');
+
+      let approvedCount = 0;
+      for (const row of pendingList || []) {
+        const { error } = await supabase.rpc('approve_employee_registration', {
+          p_employee_id: row.id,
+          p_admin_id: admin.id,
+        });
+        if (!error) approvedCount += 1;
+      }
+      return NextResponse.json({ result: { approved_count: approvedCount } });
+    }
 
     if (body.action === 'approve') {
       const { data, error } = await supabase.rpc('approve_participant', {
