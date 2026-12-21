@@ -1,20 +1,29 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { normaliseMobile } from '@/lib/validation';
-import { getClientIpHmac, hmacSha256 } from '@/lib/security';
+import { getClientIpHmac, getEmployeeFromCookie, hmacSha256 } from '@/lib/security';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const mobile = normaliseMobile(body.mobile);
-    if (!mobile) {
-      return NextResponse.json({ error: 'Enter a valid 10-digit mobile number starting with 6–9' }, { status: 400 });
-    }
-
     const qrToken = typeof body.qrToken === 'string' ? body.qrToken.trim() : '';
     const sessionCode = typeof body.sessionCode === 'string' ? body.sessionCode.trim().toUpperCase() : '';
     if (!qrToken && !sessionCode) {
       return NextResponse.json({ error: 'Scan the QR code or enter the session code' }, { status: 400 });
+    }
+
+    const useSession = Boolean(body.useSession);
+    const cookieEmp = await getEmployeeFromCookie();
+
+    // If checking via existing authenticated session without re-entering mobile
+    let mobile: string | null = null;
+    if (useSession && cookieEmp) {
+      mobile = cookieEmp.mobile_number;
+    } else {
+      mobile = normaliseMobile(body.mobile);
+      if (!mobile) {
+        return NextResponse.json({ error: 'Enter a valid 10-digit mobile number starting with 6–9' }, { status: 400 });
+      }
     }
 
     const mobileHmac = hmacSha256(mobile);
@@ -47,9 +56,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'This exam is currently inactive' }, { status: 400 });
     }
 
+    const sessionPayload = { id: session.id, name: session.name, examName: exam.name };
+
+    // If the caller is already authenticated as this employee, skip PIN re-entry
+    if (cookieEmp && cookieEmp.mobile_number === mobile) {
+      return NextResponse.json({
+        mode: 'authenticated',
+        session: sessionPayload,
+        employee: {
+          employeeCode: cookieEmp.employee_code,
+          fullName: cookieEmp.full_name,
+          departmentName: cookieEmp.department_name,
+        },
+      });
+    }
+
     const { data: emp } = await supabase
       .from('employees')
-      .select('id, full_name, department_id, is_active, departments(name)')
+      .select('id, employee_code, full_name, department_id, is_active, account_status, registered_at, rejection_reason, departments(name)')
       .eq('mobile_number', mobile)
       .maybeSingle();
 
@@ -62,8 +86,38 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         mode: 'new',
-        session: { id: session.id, name: session.name, examName: exam.name },
+        session: sessionPayload,
         departments: departments || [],
+      });
+    }
+
+    const empInfo = {
+      employeeCode: emp.employee_code,
+      fullName: emp.full_name,
+      departmentName: (emp as any).departments?.name || 'Unknown',
+    };
+
+    if (emp.account_status === 'pending_approval') {
+      return NextResponse.json({
+        mode: 'pending_approval',
+        session: sessionPayload,
+        employee: {
+          ...empInfo,
+          accountStatus: emp.account_status,
+          registeredAt: emp.registered_at,
+        },
+      });
+    }
+
+    if (emp.account_status === 'rejected') {
+      return NextResponse.json({
+        mode: 'rejected_account',
+        session: sessionPayload,
+        employee: {
+          ...empInfo,
+          accountStatus: emp.account_status,
+          rejectionReason: emp.rejection_reason,
+        },
       });
     }
 
@@ -80,18 +134,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const empInfo = { fullName: emp.full_name, departmentName: (emp as any).departments?.name || 'Unknown' };
     if (!(lock as any)?.has_passcode) {
       return NextResponse.json({
         mode: 'set_passcode',
-        session: { id: session.id, name: session.name, examName: exam.name },
+        session: sessionPayload,
         employee: empInfo,
       });
     }
 
     return NextResponse.json({
       mode: 'login',
-      session: { id: session.id, name: session.name, examName: exam.name },
+      session: sessionPayload,
       employee: empInfo,
       mustChangePasscode: Boolean((lock as any)?.must_change_passcode),
       tempPasscodeExpired: Boolean((lock as any)?.temp_passcode_expired),

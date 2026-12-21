@@ -3,6 +3,8 @@ import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { normaliseMobile, PasscodeSchema } from '@/lib/validation';
 import { createEmployeeSession, getClientIpHmac, hashPasscode, hmacSha256, verifyPasscode } from '@/lib/security';
 
+const GENERIC_AUTH_ERROR = 'Invalid mobile number or passcode.';
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -21,12 +23,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Too many login attempts. Please wait a few minutes.' }, { status: 429 });
     }
 
-    const { data: emp } = await supabase.from('employees').select('id, is_active').eq('mobile_number', mobile).maybeSingle();
-    if (!emp) {
-      return NextResponse.json({ error: 'This number is not registered. Please contact Admin.' }, { status: 404 });
-    }
-    if (!emp.is_active) {
-      return NextResponse.json({ error: 'Account is inactive. Please contact Admin.' }, { status: 403 });
+    const { data: emp } = await supabase
+      .from('employees')
+      .select('id, is_active, account_status')
+      .eq('mobile_number', mobile)
+      .maybeSingle();
+
+    // Generic error to avoid revealing whether a mobile number is registered
+    if (!emp || emp.account_status !== 'active' || !emp.is_active) {
+      return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
     }
 
     const { data: lock } = await supabase.rpc('check_passcode_lock', { p_employee_id: emp.id });
@@ -35,7 +40,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Account locked. Try again in ${mins} minute(s) or contact Admin.` }, { status: 429 });
     }
     if (!(lock as any)?.has_passcode) {
-      return NextResponse.json({ error: 'No passcode set yet. Scan a live session QR or contact Admin.' }, { status: 400 });
+      return NextResponse.json({ requiresInitialPin: true }, { status: 200 });
     }
     if ((lock as any)?.temp_passcode_expired) {
       return NextResponse.json({ error: 'Temporary passcode expired. Ask Admin for a new reset.' }, { status: 403 });
@@ -56,10 +61,9 @@ export async function POST(request: NextRequest) {
         p_endpoint: 'login',
       });
       if ((fail as any)?.is_locked) {
-        return NextResponse.json({ error: '5 wrong passcodes. Account locked for 15 minutes.' }, { status: 429 });
+        return NextResponse.json({ error: 'Too many incorrect attempts. Account locked for 15 minutes.' }, { status: 429 });
       }
-      const left = Math.max(0, 5 - Number((fail as any)?.failed_attempts || 0));
-      return NextResponse.json({ error: `Incorrect passcode (${left} attempt(s) left)` }, { status: 401 });
+      return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
     }
 
     if (cred?.must_change_passcode) {

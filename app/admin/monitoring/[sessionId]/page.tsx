@@ -7,6 +7,7 @@ import { AlertTriangle, Clock, Monitor, Volume2, VolumeX } from 'lucide-react';
 import { Card, MetricTile } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/Pill';
+import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
@@ -24,6 +25,7 @@ export default function SessionMonitoringPage() {
   const [soundOn, setSoundOn] = useState(true);
   const [closeOpen, setCloseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
 
   const warned5mRef = useRef(false);
   const warned1mRef = useRef(false);
@@ -195,10 +197,19 @@ export default function SessionMonitoringPage() {
         <EmptyState title="No active participants" description="Approved participants appear here once the exam starts." />
       ) : (
         <Card padding="none" className="overflow-hidden">
+          <div className="border-b border-slate-200 px-4 py-3 sm:max-w-xs">
+            <Input
+              label="Search participants"
+              placeholder="Name, Employee ID, or department"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-body-desktop">
               <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
                 <tr>
+                  <th className="px-4 py-3">Employee ID</th>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Department</th>
                   <th className="px-4 py-3">Status</th>
@@ -207,12 +218,23 @@ export default function SessionMonitoringPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {participants.map((p: any, idx: number) => {
+                {participants
+                  .filter((p: any) => {
+                    const q = search.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (p.full_name || '').toLowerCase().includes(q) ||
+                      (p.employee_code || '').toLowerCase().includes(q) ||
+                      (p.department_name || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((p: any, idx: number) => {
                   const totalQ = session.questions_per_attempt || 1;
                   const answered = p.answered_count ?? 0;
                   const pct = Math.min(100, Math.round((answered / totalQ) * 100));
                   return (
                     <tr key={p.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">{p.employee_code || '—'}</td>
                       <td className="px-4 py-3 font-medium text-slate-900">{p.full_name}</td>
                       <td className="px-4 py-3 text-slate-600">{p.department_name}</td>
                       <td className="px-4 py-3">

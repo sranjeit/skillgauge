@@ -12,12 +12,27 @@ export async function POST(request: NextRequest) {
     const attemptId = String(body.attemptId || '');
     const attemptQuestionId = String(body.attemptQuestionId || '');
     const isSkipped = Boolean(body.isSkipped);
-    let selectedOption: string | null = null;
+    const clearResponse = Boolean(body.clearResponse);
+    const isMarkedForReview =
+      typeof body.isMarkedForReview === 'boolean' ? body.isMarkedForReview : null;
+    const clientVersion =
+      typeof body.clientVersion === 'number' && Number.isFinite(body.clientVersion)
+        ? Math.floor(body.clientVersion)
+        : null;
+    const requestId =
+      typeof body.requestId === 'string' && body.requestId.trim().length > 0
+        ? body.requestId.trim().slice(0, 120)
+        : null;
 
-    if (!isSkipped) {
+    let selectedOption: string | null = null;
+    if (!isSkipped && !clearResponse && body.selectedOption !== undefined && body.selectedOption !== null) {
       const parsed = AnswerOptionEnum.safeParse(body.selectedOption);
       if (!parsed.success) return NextResponse.json({ error: 'Select option A, B, C, or D' }, { status: 400 });
       selectedOption = parsed.data;
+    }
+
+    if (!isSkipped && !clearResponse && selectedOption === null && isMarkedForReview === null) {
+      return NextResponse.json({ error: 'Select option A, B, C, or D' }, { status: 400 });
     }
 
     const supabase = createSupabaseServiceClient();
@@ -36,6 +51,10 @@ export async function POST(request: NextRequest) {
       p_attempt_question_id: attemptQuestionId,
       p_selected_option: selectedOption,
       p_is_skipped: isSkipped,
+      p_is_marked_for_review: isMarkedForReview,
+      p_clear_response: clearResponse,
+      p_client_version: clientVersion,
+      p_request_id: requestId,
     });
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });

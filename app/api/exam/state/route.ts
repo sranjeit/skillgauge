@@ -120,22 +120,31 @@ export async function GET(request: NextRequest) {
         .order('display_order', { ascending: true }),
       supabase
         .from('attempt_answers')
-        .select('attempt_question_id, selected_option, is_skipped')
+        .select('attempt_question_id, selected_option, is_skipped, is_marked_for_review, client_version')
         .eq('attempt_id', attempt.id),
     ]);
 
     const ansByAqId = new Map((allAns || []).map((a) => [a.attempt_question_id, a]));
     const questionStates = (allAq || []).map((q) => {
       const ans = ansByAqId.get(q.id);
-      const status: 'answered' | 'skipped' | 'unanswered' = ans
-        ? ans.is_skipped || !ans.selected_option
-          ? 'skipped'
+      const isMarked = Boolean(ans?.is_marked_for_review);
+      const hasOption = Boolean(ans && !ans.is_skipped && ans.selected_option);
+      const status: 'answered' | 'answered_marked' | 'marked' | 'skipped' | 'unanswered' = hasOption
+        ? isMarked
+          ? 'answered_marked'
           : 'answered'
-        : 'unanswered';
-      return { order: q.display_order, status };
+        : isMarked
+          ? 'marked'
+          : ans
+            ? 'skipped'
+            : 'unanswered';
+      return { order: q.display_order, status, isMarkedForReview: isMarked };
     });
 
-    const answeredCount = questionStates.filter((s) => s.status === 'answered').length;
+    const answeredCount = questionStates.filter(
+      (s) => s.status === 'answered' || s.status === 'answered_marked',
+    ).length;
+    const markedCount = questionStates.filter((s) => s.isMarkedForReview).length;
     const unansweredCount = Math.max(0, totalQuestions - answeredCount);
 
     const targetOrder =
@@ -163,6 +172,7 @@ export async function GET(request: NextRequest) {
       totalQuestions,
       answeredCount,
       unansweredCount,
+      markedCount,
       allowSkip: session!.allow_skip,
       serverNow,
       startedAt: session!.started_at,
@@ -175,6 +185,8 @@ export async function GET(request: NextRequest) {
         options,
         selectedOption: existingAns?.selected_option || null,
         isSkipped: Boolean(existingAns?.is_skipped),
+        isMarkedForReview: Boolean(existingAns?.is_marked_for_review),
+        clientVersion: Number(existingAns?.client_version || 0),
       },
     });
   } catch (err: any) {

@@ -3,7 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { AlertTriangle, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bookmark,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CloudOff,
+  Eraser,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react';
 import { EmployeeShell } from '@/components/shell/EmployeeShell';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -14,10 +25,52 @@ import { formatDateIST, formatElapsed } from '@/lib/format';
 import { getCountdownBand } from '@/lib/sound';
 
 type OptionLetter = 'A' | 'B' | 'C' | 'D';
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'offline' | 'sync_pending' | 'sync_failed';
 
 interface QuestionNavItem {
   order: number;
-  status: 'answered' | 'skipped' | 'unanswered';
+  status: 'answered' | 'answered_marked' | 'marked' | 'skipped' | 'unanswered';
+  isMarkedForReview?: boolean;
+}
+
+interface PendingMutation {
+  attemptId: string;
+  attemptQuestionId: string;
+  selectedOption: OptionLetter | null;
+  isSkipped: boolean;
+  isMarkedForReview?: boolean;
+  clearResponse?: boolean;
+  clientVersion: number;
+  requestId: string;
+}
+
+function makeRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function queueStorageKey(attemptId: string) {
+  return `sg_pending_answers_${attemptId}`;
+}
+
+function readQueue(attemptId: string): Record<string, PendingMutation> {
+  try {
+    const raw = localStorage.getItem(queueStorageKey(attemptId));
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeQueue(attemptId: string, q: Record<string, PendingMutation>) {
+  try {
+    if (Object.keys(q).length === 0) localStorage.removeItem(queueStorageKey(attemptId));
+    else localStorage.setItem(queueStorageKey(attemptId), JSON.stringify(q));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export default function ExamPage() {
@@ -25,17 +78,96 @@ export default function ExamPage() {
   const [state, setState] = useState<any>(null);
   const [currentOrder, setCurrentOrder] = useState<number | null>(null);
   const [selected, setSelected] = useState<OptionLetter | null>(null);
+  const [marked, setMarked] = useState(false);
+  const [visitedOrders, setVisitedOrders] = useState<Set<number>>(new Set());
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [pendingCount, setPendingCount] = useState(0);
+  const [isOnline, setIsOnline] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
+
   const offsetMsRef = useRef(0);
   const currentOrderRef = useRef<number | null>(null);
+  const attemptIdRef = useRef<string | null>(null);
+  const flushingRef = useRef(false);
+  const versionCounterRef = useRef<number>(Date.now());
+
+  const nextClientVersion = () => {
+    const now = Date.now();
+    versionCounterRef.current = Math.max(versionCounterRef.current + 1, now);
+    return versionCounterRef.current;
+  };
+
+  const syncPendingCount = useCallback((attemptId: string) => {
+    const count = Object.keys(readQueue(attemptId)).length;
+    setPendingCount(count);
+    return count;
+  }, []);
+
+  const flushQueue = useCallback(async (attemptId: string): Promise<boolean> => {
+    if (flushingRef.current) return false;
+    const queue = readQueue(attemptId);
+    const items = Object.values(queue);
+    if (items.length === 0) {
+      setPendingCount(0);
+      return true;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      setSaveStatus('offline');
+      setPendingCount(items.length);
+      return false;
+    }
+
+    flushingRef.current = true;
+    setSaveStatus('saving');
+    let allSucceeded = true;
+
+    try {
+      const updatedQueue = { ...queue };
+      for (const item of items) {
+        try {
+          const res = await fetch('/api/exam/answer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item),
+          });
+          if (res.ok) {
+            // Only remove if no newer mutation replaced this question while in-flight
+            const latest = readQueue(attemptId)[item.attemptQuestionId];
+            if (!latest || latest.clientVersion <= item.clientVersion) {
+              delete updatedQueue[item.attemptQuestionId];
+            }
+          } else {
+            allSucceeded = false;
+          }
+        } catch {
+          allSucceeded = false;
+        }
+      }
+      writeQueue(attemptId, updatedQueue);
+      const remaining = Object.keys(updatedQueue).length;
+      setPendingCount(remaining);
+      if (remaining === 0) {
+        setSaveStatus('saved');
+      } else {
+        setSaveStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'sync_failed');
+      }
+      return allSucceeded && remaining === 0;
+    } finally {
+      flushingRef.current = false;
+    }
+  }, []);
 
   const loadState = useCallback(
     async (targetQ?: number, preserveSelection = false) => {
       try {
+        if (attemptIdRef.current && Object.keys(readQueue(attemptIdRef.current)).length > 0) {
+          await flushQueue(attemptIdRef.current);
+        }
         const qNum = targetQ ?? currentOrderRef.current;
         const qs = qNum ? `&q=${qNum}` : '';
         const res = await fetch(`/api/exam/state?sessionId=${sessionId}${qs}`);
@@ -45,30 +177,107 @@ export default function ExamPage() {
           return;
         }
         setLoadError(null);
+        setIsOnline(true);
         if (data.serverNow) {
           offsetMsRef.current = new Date(data.serverNow).getTime() - Date.now();
         }
         setState(data);
         if (data.phase === 'question') {
+          attemptIdRef.current = data.attemptId;
           currentOrderRef.current = data.questionNumber;
           setCurrentOrder(data.questionNumber);
+          setVisitedOrders((prev) => {
+            if (prev.has(data.questionNumber)) return prev;
+            const next = new Set(prev);
+            next.add(data.questionNumber);
+            return next;
+          });
+
+          const q = readQueue(data.attemptId);
+          const pendingForCurrent = q[data.question.attemptQuestionId];
+          setPendingCount(Object.keys(q).length);
+
           if (!preserveSelection) {
-            setSelected(data.question?.selectedOption || null);
+            if (pendingForCurrent) {
+              setSelected(pendingForCurrent.selectedOption);
+              setMarked(Boolean(pendingForCurrent.isMarkedForReview));
+              setSaveStatus('sync_pending');
+            } else {
+              setSelected(data.question?.selectedOption || null);
+              setMarked(Boolean(data.question?.isMarkedForReview));
+            }
           }
         }
       } catch {
-        setLoadError('Connection issue. Check your network and try again.');
+        setIsOnline(false);
+        setSaveStatus((prev) => (prev === 'saving' || pendingCount > 0 ? 'offline' : 'offline'));
+        if (!state) {
+          setLoadError('Connection issue. Check your network and try again.');
+        }
       }
     },
-    [sessionId]
+    [sessionId, flushQueue, pendingCount, state],
   );
 
+  // Initial load & 10s reconciliation heartbeat
   useEffect(() => {
     loadState();
     const hb = setInterval(() => loadState(undefined, true), 10000);
     return () => clearInterval(hb);
   }, [loadState]);
 
+  // Online / Offline listeners + automatic reconnect sync
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOnline(navigator.onLine);
+    const onOnline = async () => {
+      setIsOnline(true);
+      if (attemptIdRef.current) {
+        await flushQueue(attemptIdRef.current);
+      }
+      await loadState(undefined, true);
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      setSaveStatus('offline');
+    };
+    const onVisibility = () => {
+      // Returning from a phone call or app switch: safely refresh remaining time & state without terminating
+      if (document.visibilityState === 'visible') {
+        loadState(undefined, true);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [flushQueue, loadState]);
+
+  // Warn before accidental refresh / tab close / back navigation while exam is in progress
+  useEffect(() => {
+    if (state?.phase !== 'question') return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.history.pushState(null, '', window.location.href);
+    const onPopState = () => {
+      window.history.pushState(null, '', window.location.href);
+      setError('Use the question navigator or Finish button while your exam is in progress.');
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [state?.phase]);
+
+  // Server-authoritative countdown timer
   useEffect(() => {
     if (!state?.endsAt || state.phase !== 'question') return;
     const endMs = new Date(state.endsAt).getTime();
@@ -85,23 +294,125 @@ export default function ExamPage() {
     return () => clearInterval(t);
   }, [state?.endsAt, state?.phase, loadState]);
 
+  const persistMutation = useCallback(
+    async (mutation: Omit<PendingMutation, 'clientVersion' | 'requestId'>): Promise<boolean> => {
+      const full: PendingMutation = {
+        ...mutation,
+        clientVersion: nextClientVersion(),
+        requestId: makeRequestId(),
+      };
+
+      // Always write to local pending queue first so nothing is lost on sudden disconnect/close
+      const q = readQueue(full.attemptId);
+      q[full.attemptQuestionId] = full;
+      writeQueue(full.attemptId, q);
+      setPendingCount(Object.keys(q).length);
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsOnline(false);
+        setSaveStatus('offline');
+        return false;
+      }
+
+      setSaveStatus('saving');
+      try {
+        const res = await fetch('/api/exam/answer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(full),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setSaveStatus('sync_failed');
+          setError(data.error || 'Could not save your answer.');
+          return false;
+        }
+        // Remove from pending queue if still the latest version
+        const latestQueue = readQueue(full.attemptId);
+        if (
+          latestQueue[full.attemptQuestionId] &&
+          latestQueue[full.attemptQuestionId].clientVersion <= full.clientVersion
+        ) {
+          delete latestQueue[full.attemptQuestionId];
+          writeQueue(full.attemptId, latestQueue);
+        }
+        const rem = syncPendingCount(full.attemptId);
+        setSaveStatus(rem === 0 ? 'saved' : 'sync_pending');
+        setError(null);
+        return true;
+      } catch {
+        setIsOnline(false);
+        setSaveStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'sync_pending');
+        return false;
+      }
+    },
+    [syncPendingCount],
+  );
+
+  // Auto-save immediately on option selection
+  async function handleSelectOption(letter: OptionLetter) {
+    if (!state?.question) return;
+    setSelected(letter);
+    setError(null);
+    const ok = await persistMutation({
+      attemptId: state.attemptId,
+      attemptQuestionId: state.question.attemptQuestionId,
+      selectedOption: letter,
+      isSkipped: false,
+      isMarkedForReview: marked,
+    });
+    if (ok) {
+      await loadState(state.questionNumber, true);
+    }
+  }
+
+  async function handleToggleMarkForReview() {
+    if (!state?.question) return;
+    const nextMarked = !marked;
+    setMarked(nextMarked);
+    setError(null);
+    const ok = await persistMutation({
+      attemptId: state.attemptId,
+      attemptQuestionId: state.question.attemptQuestionId,
+      selectedOption: selected,
+      isSkipped: !selected,
+      isMarkedForReview: nextMarked,
+    });
+    if (ok) {
+      await loadState(state.questionNumber, true);
+    }
+  }
+
+  async function handleClearResponse() {
+    if (!state?.question || !selected) return;
+    setSelected(null);
+    setError(null);
+    const ok = await persistMutation({
+      attemptId: state.attemptId,
+      attemptQuestionId: state.question.attemptQuestionId,
+      selectedOption: null,
+      isSkipped: false,
+      isMarkedForReview: marked,
+      clearResponse: true,
+    });
+    if (ok) {
+      await loadState(state.questionNumber, true);
+    }
+  }
+
   async function saveAnswerAndGo(isSkipped: boolean, nextOrder?: number) {
-    if (!state?.question || (!isSkipped && !selected)) return;
+    if (!state?.question) return;
+    if (!isSkipped && !selected) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/exam/answer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          attemptId: state.attemptId,
-          attemptQuestionId: state.question.attemptQuestionId,
-          selectedOption: isSkipped ? null : selected,
-          isSkipped,
-        }),
+      await persistMutation({
+        attemptId: state.attemptId,
+        attemptQuestionId: state.question.attemptQuestionId,
+        selectedOption: isSkipped ? null : selected,
+        isSkipped,
+        isMarkedForReview: marked,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not save your answer.');
 
       const isLast = state.questionNumber >= state.totalQuestions;
       if (nextOrder) {
@@ -112,8 +423,6 @@ export default function ExamPage() {
         await loadState(state.questionNumber, false);
         setConfirmOpen(true);
       }
-    } catch (e: any) {
-      setError(e.message || 'Could not save your answer. Try again.');
     } finally {
       setBusy(false);
     }
@@ -124,19 +433,6 @@ export default function ExamPage() {
     setError(null);
     setBusy(true);
     try {
-      // Auto-save if the user picked/changed an option before jumping
-      if (state?.question && selected && selected !== state.question.selectedOption) {
-        await fetch('/api/exam/answer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            attemptId: state.attemptId,
-            attemptQuestionId: state.question.attemptQuestionId,
-            selectedOption: selected,
-            isSkipped: false,
-          }),
-        });
-      }
       await loadState(order, false);
     } finally {
       setBusy(false);
@@ -147,18 +443,12 @@ export default function ExamPage() {
     setBusy(true);
     setError(null);
     try {
-      // Save unsaved selection on the current question first
-      if (state?.question && selected && selected !== state.question.selectedOption) {
-        await fetch('/api/exam/answer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            attemptId: state.attemptId,
-            attemptQuestionId: state.question.attemptQuestionId,
-            selectedOption: selected,
-            isSkipped: false,
-          }),
-        });
+      if (state?.attemptId) {
+        const flushed = await flushQueue(state.attemptId);
+        if (!flushed) {
+          setError('Some answers are still syncing. Check your connection and retry before submitting.');
+          return;
+        }
       }
       const res = await fetch('/api/exam/submit', {
         method: 'POST',
@@ -280,11 +570,70 @@ export default function ExamPage() {
   const navItems: QuestionNavItem[] = state.questionStates || [];
   const isFirst = state.questionNumber <= 1;
   const isLast = state.questionNumber >= state.totalQuestions;
+  const markedCount = Number(state.markedCount || 0);
+
+  const renderSaveBadge = () => {
+    if (!isOnline || saveStatus === 'offline') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-300">
+          <CloudOff className="h-3 w-3" aria-hidden="true" />
+          Offline{pendingCount > 0 ? ` · ${pendingCount} pending` : ''}
+        </span>
+      );
+    }
+    if (saveStatus === 'saving') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-medium text-sky-900 ring-1 ring-sky-200">
+          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          Saving…
+        </span>
+      );
+    }
+    if (saveStatus === 'sync_pending' || pendingCount > 0) {
+      return (
+        <button
+          type="button"
+          onClick={() => state.attemptId && flushQueue(state.attemptId)}
+          className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-300"
+        >
+          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+          Sync pending ({pendingCount})
+        </button>
+      );
+    }
+    if (saveStatus === 'sync_failed') {
+      return (
+        <button
+          type="button"
+          onClick={() => state.attemptId && flushQueue(state.attemptId)}
+          className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-800 ring-1 ring-red-300"
+        >
+          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+          Sync failed · Retry
+        </button>
+      );
+    }
+    if (saveStatus === 'saved') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 ring-1 ring-emerald-200">
+          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+          Saved
+        </span>
+      );
+    }
+    return null;
+  };
 
   return (
     <EmployeeShell>
       <div className="flex min-h-[calc(100vh-2rem)] flex-col justify-between gap-4">
-        <div className="space-y-4">
+        <div className="space-y-3.5">
+          {/* Exam title & save status */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="truncate text-xs font-semibold text-slate-600">{state.examName}</div>
+            {renderSaveBadge()}
+          </div>
+
           {/* Header with countdown timer & finish button */}
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -293,6 +642,7 @@ export default function ExamPage() {
               </div>
               <div className="text-xs text-slate-500 tabular-nums">
                 {state.answeredCount} answered · {state.unansweredCount} remaining
+                {markedCount > 0 ? ` · ${markedCount} marked` : ''}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -304,7 +654,7 @@ export default function ExamPage() {
                 {remainingSec !== null ? formatElapsed(remainingSec) : '--:--'}
               </span>
               <Button size="sm" variant="secondary" onClick={() => setConfirmOpen(true)} disabled={busy}>
-                Finish
+                Submit
               </Button>
             </div>
           </div>
@@ -325,37 +675,66 @@ export default function ExamPage() {
               className="flex items-center gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Less than 5 minutes remaining. Review any skipped questions.</span>
+              <span>Less than 5 minutes remaining. Review any marked or unanswered questions.</span>
             </div>
           )}
 
-          {/* Question Palette — tap any question to jump */}
+          {/* 5-state Question Palette */}
           {navItems.length > 0 && (
-            <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Question navigator">
-              {navItems.map((item) => {
-                const isCurrent = item.order === state.questionNumber;
-                const base =
-                  item.status === 'answered'
-                    ? 'bg-emerald-600 text-white'
-                    : item.status === 'skipped'
-                    ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
-                    : 'bg-white text-slate-700 ring-1 ring-slate-200';
-                return (
-                  <button
-                    key={item.order}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => jumpToQuestion(item.order)}
-                    aria-label={`Question ${item.order}, ${item.status}`}
-                    aria-current={isCurrent ? 'step' : undefined}
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums transition-all ${base} ${
-                      isCurrent ? 'ring-2 ring-navy ring-offset-1' : ''
-                    }`}
-                  >
-                    {item.order}
-                  </button>
-                );
-              })}
+            <div className="space-y-1.5">
+              <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Question navigator">
+                {navItems.map((item) => {
+                  const isCurrent = item.order === state.questionNumber;
+                  const wasVisited = visitedOrders.has(item.order);
+                  const visualState =
+                    item.status === 'answered_marked'
+                      ? 'answered_marked'
+                      : item.status === 'answered'
+                        ? 'answered'
+                        : item.status === 'marked'
+                          ? 'marked'
+                          : item.status === 'skipped' || wasVisited
+                            ? 'unanswered'
+                            : 'not_visited';
+
+                  const base =
+                    visualState === 'answered_marked'
+                      ? 'bg-emerald-600 text-white ring-2 ring-purple-500'
+                      : visualState === 'answered'
+                        ? 'bg-emerald-600 text-white'
+                        : visualState === 'marked'
+                          ? 'bg-purple-600 text-white'
+                          : visualState === 'unanswered'
+                            ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
+                            : 'bg-white text-slate-700 ring-1 ring-slate-200';
+
+                  return (
+                    <button
+                      key={item.order}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => jumpToQuestion(item.order)}
+                      aria-label={`Question ${item.order}, ${visualState.replace('_', ' ')}`}
+                      aria-current={isCurrent ? 'step' : undefined}
+                      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums transition-all ${base} ${
+                        isCurrent ? 'ring-2 ring-navy ring-offset-1' : ''
+                      }`}
+                    >
+                      {item.order}
+                      {visualState === 'answered_marked' && (
+                        <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-purple-400 ring-1 ring-white" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded bg-white ring-1 ring-slate-300" />Not visited</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded bg-amber-200" />Unanswered</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded bg-emerald-600" />Answered</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded bg-purple-600" />Marked</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded bg-emerald-600 ring-1 ring-purple-500" />Answered &amp; marked</span>
+              </div>
             </div>
           )}
 
@@ -366,7 +745,14 @@ export default function ExamPage() {
           )}
 
           <Card className="space-y-4">
-            <h1 className="text-card leading-snug text-slate-900">{state.question.text}</h1>
+            <div className="flex items-start justify-between gap-2">
+              <h1 className="text-card leading-snug text-slate-900">{state.question.text}</h1>
+              {marked && (
+                <span className="shrink-0 rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800">
+                  Marked
+                </span>
+              )}
+            </div>
             <div className="space-y-2.5" role="radiogroup" aria-label="Answer options">
               {(['A', 'B', 'C', 'D'] as OptionLetter[]).map((letter) => {
                 const isSelected = selected === letter;
@@ -376,7 +762,7 @@ export default function ExamPage() {
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
-                    onClick={() => setSelected(letter)}
+                    onClick={() => handleSelectOption(letter)}
                     className={`flex min-h-[48px] w-full items-start gap-3 rounded-xl px-4 py-3 text-left text-body-mobile transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky focus-visible:ring-offset-2 ${
                       isSelected
                         ? 'bg-navy/5 font-medium text-navy ring-2 ring-navy'
@@ -395,6 +781,30 @@ export default function ExamPage() {
                 );
               })}
             </div>
+
+            {/* Mark for Review & Clear Response actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <Button
+                type="button"
+                variant={marked ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={handleToggleMarkForReview}
+                disabled={busy}
+              >
+                <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                {marked ? 'Marked for review' : 'Mark for review'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleClearResponse}
+                disabled={busy || !selected}
+              >
+                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear response
+              </Button>
+            </div>
           </Card>
         </div>
 
@@ -409,26 +819,24 @@ export default function ExamPage() {
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               Previous
             </Button>
-            <Button
-              disabled={!selected}
-              loading={busy}
-              onClick={() => saveAnswerAndGo(false)}
-            >
-              {isLast ? 'Save and review' : 'Save and next'}
-              {!isLast && <ChevronRight className="h-4 w-4" aria-hidden="true" />}
-            </Button>
+            {isLast ? (
+              <Button loading={busy} onClick={() => setConfirmOpen(true)}>
+                Review &amp; submit
+              </Button>
+            ) : (
+              <Button
+                loading={busy}
+                onClick={() =>
+                  selected
+                    ? saveAnswerAndGo(false, state.questionNumber + 1)
+                    : jumpToQuestion(state.questionNumber + 1)
+                }
+              >
+                Next
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
           </div>
-          {!isLast && (
-            <Button
-              fullWidth
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => saveAnswerAndGo(true, state.questionNumber + 1)}
-            >
-              Skip for now
-            </Button>
-          )}
         </div>
       </div>
 
@@ -436,9 +844,9 @@ export default function ExamPage() {
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={finalizeExam}
-        title="Submit your exam"
-        description={`You answered ${state.answeredCount} of ${state.totalQuestions} questions (${state.unansweredCount} unanswered). You can cancel to go back and change or complete any question.`}
-        confirmLabel="Submit exam"
+        title="Submit examination"
+        description={`Total: ${state.totalQuestions} · Answered: ${state.answeredCount} · Unanswered: ${state.unansweredCount} · Marked for review: ${markedCount} · Time left: ${remainingSec !== null ? formatElapsed(remainingSec) : '--:--'}.${pendingCount > 0 ? ` (${pendingCount} answer(s) will be synced first.)` : ''} Confirm final submission?`}
+        confirmLabel="Confirm submit"
         loading={busy}
       />
     </EmployeeShell>

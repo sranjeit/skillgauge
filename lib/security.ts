@@ -48,6 +48,13 @@ export async function createEmployeeSession(employeeId: string): Promise<void> {
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   const supabase = createSupabaseServiceClient();
 
+  // Single active device policy: invalidate any prior active sessions for this employee
+  await supabase
+    .from('employee_sessions')
+    .update({ revoked_at: new Date().toISOString() })
+    .eq('employee_id', employeeId)
+    .is('revoked_at', null);
+
   const { error } = await supabase.from('employee_sessions').insert({
     employee_id: employeeId,
     session_token_hmac: tokenHmac,
@@ -66,10 +73,13 @@ export async function createEmployeeSession(employeeId: string): Promise<void> {
 
 export async function getEmployeeFromCookie(): Promise<{
   id: string;
+  employee_code: string;
   full_name: string;
+  mobile_number: string;
   department_id: string;
   department_name: string;
   is_active: boolean;
+  account_status: 'pending_approval' | 'active' | 'rejected';
 } | null> {
   const rawToken = cookies().get(EMP_SESSION_COOKIE)?.value;
   if (!rawToken) return null;
@@ -87,20 +97,23 @@ export async function getEmployeeFromCookie(): Promise<{
 
   const { data: emp } = await supabase
     .from('employees')
-    .select('id, full_name, department_id, is_active, departments(name)')
+    .select('id, employee_code, full_name, mobile_number, department_id, is_active, account_status, departments(name)')
     .eq('id', sess.employee_id)
     .maybeSingle();
 
-  if (!emp || !emp.is_active) return null;
+  if (!emp || !emp.is_active || emp.account_status !== 'active') return null;
 
   await supabase.from('employee_sessions').update({ last_seen_at: new Date().toISOString() }).eq('id', sess.id);
 
   return {
     id: emp.id,
+    employee_code: emp.employee_code,
     full_name: emp.full_name,
+    mobile_number: emp.mobile_number,
     department_id: emp.department_id,
     department_name: (emp as any).departments?.name || 'Unknown',
     is_active: emp.is_active,
+    account_status: emp.account_status,
   };
 }
 

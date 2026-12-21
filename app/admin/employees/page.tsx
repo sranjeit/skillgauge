@@ -20,12 +20,17 @@ interface Department {
 
 interface Employee {
   id: string;
+  employee_code?: string;
   full_name: string;
   mobile_number: string;
   masked_mobile: string;
   department_id: string;
   department_name: string;
   is_active: boolean;
+  account_status: 'pending_approval' | 'active' | 'rejected';
+  registered_session_id?: string | null;
+  registered_session_name?: string | null;
+  rejection_reason?: string | null;
   has_passcode?: boolean;
   registered_at: string;
 }
@@ -35,6 +40,7 @@ export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [total, setTotal] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
@@ -44,6 +50,13 @@ export default function EmployeesPage() {
   const [status, setStatus] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Registration review (approve / reject)
+  const [rejectTarget, setRejectTarget] = useState<Employee | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  // Account requests (mobile change / PIN reset)
+  const [accountRequests, setAccountRequests] = useState<any[]>([]);
 
   // Add / Edit modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -68,6 +81,14 @@ export default function EmployeesPage() {
     if (res.ok) setDepartments(data.departments || []);
   }, []);
 
+  const loadAccountRequests = useCallback(async () => {
+    const res = await fetch('/api/admin/employee-requests?status=pending');
+    if (res.ok) {
+      const data = await res.json();
+      setAccountRequests(data.requests || []);
+    }
+  }, []);
+
   const loadEmployees = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -84,6 +105,7 @@ export default function EmployeesPage() {
       if (!res.ok) throw new Error(data.error || 'Could not load employees.');
       setEmployees(data.employees || []);
       setTotal(data.total || 0);
+      setPendingCount(data.pendingCount || 0);
       setTotalPages(Math.max(1, data.totalPages || 1));
       setIsSuperAdmin(Boolean(data.isSuperAdmin));
     } catch (e: any) {
@@ -95,7 +117,8 @@ export default function EmployeesPage() {
 
   useEffect(() => {
     loadDepartments();
-  }, [loadDepartments]);
+    loadAccountRequests();
+  }, [loadDepartments, loadAccountRequests]);
 
   useEffect(() => {
     loadEmployees();
@@ -147,6 +170,62 @@ export default function EmployeesPage() {
       await loadEmployees();
     } catch (e: any) {
       setFormError(e.message || 'Could not save employee.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function reviewRegistration(emp: Employee, decision: 'approve' | 'reject', reason?: string) {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/employees/${emp.id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not update registration.');
+      setRejectTarget(null);
+      setRejectReason('');
+      toast(
+        decision === 'approve'
+          ? `${emp.full_name} (${emp.employee_code || 'employee'}) approved. They can now create their 4-digit PIN.`
+          : `${emp.full_name} registration rejected.`,
+        'success',
+      );
+      await loadEmployees();
+    } catch (e: any) {
+      toast(e.message || 'Could not process review.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAccountRequest(reqItem: any, decision: 'approve' | 'reject') {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/employee-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: reqItem.id, decision }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not process request.');
+      if (decision === 'approve' && data.tempPasscode) {
+        setTempCodeResult({ name: data.employeeName || reqItem.full_name, code: data.tempPasscode });
+        setCopied(false);
+      }
+      toast(
+        decision === 'approve'
+          ? reqItem.request_type === 'mobile_change'
+            ? `Mobile number updated for ${reqItem.full_name}.`
+            : `One-time recovery code issued for ${reqItem.full_name}.`
+          : `Request rejected for ${reqItem.full_name}.`,
+        'success',
+      );
+      await Promise.all([loadAccountRequests(), loadEmployees()]);
+    } catch (e: any) {
+      toast(e.message || 'Could not process request.', 'error');
     } finally {
       setSaving(false);
     }
@@ -215,7 +294,44 @@ export default function EmployeesPage() {
             Register and manage everyone who can join an exam.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {accountRequests.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-amber-950">
+              Pending account requests ({accountRequests.length})
+            </h2>
+            <span className="text-xs text-amber-800">Verify identity before approving</span>
+          </div>
+          <div className="divide-y divide-amber-200/70">
+            {accountRequests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-navy">{r.employee_code || '—'}</span>
+                    <span className="font-medium text-slate-900">{r.full_name}</span>
+                    <span className="text-xs text-slate-500">({r.department_name})</span>
+                  </div>
+                  <div className="text-xs text-slate-700">
+                    {r.request_type === 'mobile_change'
+                      ? `Mobile change: ${r.current_mobile} → ${r.requested_mobile}`
+                      : `PIN reset request (${r.current_mobile})`}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={saving} onClick={() => handleAccountRequest(r, 'approve')}>
+                    Approve
+                  </Button>
+                  <Button variant="secondary" size="sm" disabled={saving} onClick={() => handleAccountRequest(r, 'reject')}>
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={handleExport}>Export</Button>
           <Link href="/admin/employees/import">
             <Button variant="secondary">Import from Excel</Button>
@@ -224,11 +340,76 @@ export default function EmployeesPage() {
         </div>
       </div>
 
+      {accountRequests.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-amber-950">
+              Pending account requests ({accountRequests.length})
+            </h2>
+            <span className="text-xs text-amber-800">Verify identity before approving</span>
+          </div>
+          <div className="divide-y divide-amber-200/70">
+            {accountRequests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-navy">{r.employee_code || '—'}</span>
+                    <span className="font-medium text-slate-900">{r.full_name}</span>
+                    <span className="text-xs text-slate-500">({r.department_name})</span>
+                  </div>
+                  <div className="text-xs text-slate-700">
+                    {r.request_type === 'mobile_change'
+                      ? `Mobile change: ${r.current_mobile} → ${r.requested_mobile}`
+                      : `PIN reset request (${r.current_mobile})`}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={saving} onClick={() => handleAccountRequest(r, 'approve')}>
+                    Approve
+                  </Button>
+                  <Button variant="secondary" size="sm" disabled={saving} onClick={() => handleAccountRequest(r, 'reject')}>
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {[
+          { key: 'all', label: 'All' },
+          { key: 'pending_approval', label: `Pending approval${pendingCount > 0 ? ` (${pendingCount})` : ''}` },
+          { key: 'active', label: 'Active' },
+          { key: 'rejected', label: 'Rejected' },
+          { key: 'inactive', label: 'Inactive' },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => {
+              setStatus(tab.key);
+              setPage(1);
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-medium ring-1 transition-colors ${
+              status === tab.key
+                ? 'bg-navy text-white ring-navy'
+                : tab.key === 'pending_approval' && pendingCount > 0
+                  ? 'bg-amber-50 text-amber-900 ring-amber-200 hover:bg-amber-100'
+                  : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       <Card padding="sm">
         <div className="grid gap-3 md:grid-cols-3">
           <Input
             label="Search"
-            placeholder="Name or mobile number"
+            placeholder="Name, Employee ID, or mobile"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -259,7 +440,9 @@ export default function EmployeesPage() {
             }}
           >
             <option value="all">All statuses</option>
+            <option value="pending_approval">Pending approval</option>
             <option value="active">Active</option>
+            <option value="rejected">Rejected</option>
             <option value="inactive">Inactive</option>
           </Select>
         </div>
@@ -285,46 +468,97 @@ export default function EmployeesPage() {
             <table className="w-full text-left text-body-desktop">
               <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
                 <tr>
+                  <th className="px-4 py-3">Employee ID</th>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Mobile</th>
                   <th className="px-4 py-3">Department</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Passcode</th>
-                  <th className="px-4 py-3">Registered</th>
+                  <th className="px-4 py-3">PIN</th>
+                  <th className="px-4 py-3">Registered / Source</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {employees.map((emp, idx) => (
                   <tr key={emp.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">
+                      {emp.employee_code || '—'}
+                    </td>
                     <td className="px-4 py-3 font-medium text-slate-900">{emp.full_name}</td>
                     <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{emp.mobile_number}</td>
                     <td className="px-4 py-3 text-slate-600">{emp.department_name}</td>
                     <td className="px-4 py-3">
-                      <Pill status={emp.is_active ? 'active' : 'inactive'} />
+                      <div className="space-y-1">
+                        <Pill
+                          status={
+                            emp.account_status === 'pending_approval'
+                              ? 'pending_approval'
+                              : emp.account_status === 'rejected'
+                                ? 'rejected'
+                                : emp.is_active
+                                  ? 'active'
+                                  : 'inactive'
+                          }
+                        />
+                        {emp.account_status === 'rejected' && emp.rejection_reason && (
+                          <div className="max-w-[180px] truncate text-[11px] text-red-700" title={emp.rejection_reason}>
+                            {emp.rejection_reason}
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-caption text-slate-600">
                       {emp.has_passcode ? 'Set' : 'Not set'}
                     </td>
                     <td className="px-4 py-3 text-caption tabular-nums text-slate-500">
-                      {formatDateIST(emp.registered_at)}
+                      <div>{formatDateIST(emp.registered_at)}</div>
+                      {emp.registered_session_name && (
+                        <div className="text-[11px] text-slate-400">Via: {emp.registered_session_name}</div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex flex-wrap justify-end gap-1.5">
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(emp)}>
-                          Edit
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setResetConfirm(emp)}>
-                          Reset passcode
-                        </Button>
-                        {emp.is_active ? (
-                          <Button variant="ghost" size="sm" onClick={() => setDeactivateTarget(emp)}>
-                            Deactivate
-                          </Button>
+                        {emp.account_status === 'pending_approval' ? (
+                          <>
+                            <Button
+                              size="sm"
+                              disabled={saving}
+                              onClick={() => reviewRegistration(emp, 'approve')}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={saving}
+                              onClick={() => {
+                                setRejectTarget(emp);
+                                setRejectReason('');
+                              }}
+                            >
+                              Reject
+                            </Button>
+                          </>
+                        ) : emp.account_status === 'rejected' ? (
+                          <span className="text-xs text-slate-400">Rejected</span>
                         ) : (
-                          <Button variant="secondary" size="sm" onClick={() => toggleStatus(emp, true)}>
-                            Activate
-                          </Button>
+                          <>
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(emp)}>
+                              Edit
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setResetConfirm(emp)}>
+                              Reset PIN
+                            </Button>
+                            {emp.is_active ? (
+                              <Button variant="ghost" size="sm" onClick={() => setDeactivateTarget(emp)}>
+                                Deactivate
+                              </Button>
+                            ) : (
+                              <Button variant="secondary" size="sm" onClick={() => toggleStatus(emp, true)}>
+                                Activate
+                              </Button>
+                            )}
+                          </>
                         )}
                       </div>
                     </td>
@@ -442,6 +676,38 @@ export default function EmployeesPage() {
         danger
         loading={saving}
       />
+
+      <Dialog
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title={`Reject registration for ${rejectTarget?.full_name || 'employee'}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRejectTarget(null)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={saving}
+              onClick={() => rejectTarget && reviewRegistration(rejectTarget, 'reject', rejectReason)}
+            >
+              Reject registration
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600">
+            Rejected accounts cannot join examinations and their Employee ID ({rejectTarget?.employee_code || '—'}) will not be reused.
+          </p>
+          <Input
+            label="Reason (optional)"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="e.g. Incorrect department or duplicate person"
+          />
+        </div>
+      </Dialog>
     </div>
   );
 }

@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
 
     const search = (searchParams.get('search') || '').trim();
     const departmentId = (searchParams.get('department_id') || '').trim();
-    const status = searchParams.get('status'); // 'all', 'active', 'inactive'
+    const status = searchParams.get('status'); // 'all', 'pending_approval', 'active', 'rejected', 'inactive'
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const pageSize = Math.min(100, Math.max(10, parseInt(searchParams.get('pageSize') || '20', 10)));
 
@@ -23,30 +23,44 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('employees')
-      .select('id, full_name, mobile_number, department_id, is_active, registered_at, departments(id, name)', { count: 'exact' });
+      .select(
+        'id, employee_code, full_name, mobile_number, department_id, is_active, account_status, registered_session_id, approved_at, rejected_at, rejection_reason, registered_at, departments(id, name), exam_sessions:registered_session_id(id, name)',
+        { count: 'exact' },
+      );
 
     if (departmentId && departmentId !== 'all') {
       query = query.eq('department_id', departmentId);
     }
 
-    if (status === 'active') {
-      query = query.eq('is_active', true);
+    if (status === 'pending_approval') {
+      query = query.eq('account_status', 'pending_approval');
+    } else if (status === 'rejected') {
+      query = query.eq('account_status', 'rejected');
+    } else if (status === 'active') {
+      query = query.eq('account_status', 'active').eq('is_active', true);
     } else if (status === 'inactive') {
-      query = query.eq('is_active', false);
+      query = query.eq('account_status', 'active').eq('is_active', false);
     }
 
     if (search) {
-      // If numeric, search mobile; otherwise search name (case-insensitive)
-      if (/^[0-9]+$/.test(search)) {
+      if (/^sg-/i.test(search)) {
+        query = query.ilike('employee_code', `%${search}%`);
+      } else if (/^[0-9]+$/.test(search)) {
         query = query.ilike('mobile_number', `%${search}%`);
       } else {
-        query = query.ilike('full_name', `%${search}%`);
+        query = query.or(`full_name.ilike.%${search}%,employee_code.ilike.%${search}%`);
       }
     }
 
     query = query.order('registered_at', { ascending: false }).range(from, to);
 
-    const { data: employees, count, error } = await query;
+    const [{ data: employees, count, error }, { count: pendingCount }] = await Promise.all([
+      query,
+      supabase
+        .from('employees')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_status', 'pending_approval'),
+    ]);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -67,12 +81,19 @@ export async function GET(request: NextRequest) {
     const isSuperAdmin = admin.role === 'super_admin';
     const formattedEmployees = (employees || []).map((emp: any) => ({
       id: emp.id,
+      employee_code: emp.employee_code,
       full_name: emp.full_name,
       mobile_number: isSuperAdmin ? emp.mobile_number : maskMobile(emp.mobile_number),
       masked_mobile: maskMobile(emp.mobile_number),
       department_id: emp.department_id,
       department_name: emp.departments?.name || 'Unknown',
       is_active: emp.is_active,
+      account_status: emp.account_status || 'active',
+      registered_session_id: emp.registered_session_id || null,
+      registered_session_name: emp.exam_sessions?.name || null,
+      approved_at: emp.approved_at || null,
+      rejected_at: emp.rejected_at || null,
+      rejection_reason: emp.rejection_reason || null,
       has_passcode: passcodeSet.has(emp.id),
       registered_at: emp.registered_at,
     }));
@@ -80,6 +101,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       employees: formattedEmployees,
       total: count || 0,
+      pendingCount: pendingCount || 0,
       page,
       pageSize,
       totalPages: Math.ceil((count || 0) / pageSize),
@@ -140,7 +162,7 @@ export async function POST(request: NextRequest) {
         department_id,
         is_active: is_active ?? true,
       })
-      .select('id, full_name, mobile_number, department_id, is_active, registered_at')
+      .select('id, employee_code, full_name, mobile_number, department_id, is_active, account_status, registered_at')
       .single();
 
     if (error) {
@@ -228,7 +250,7 @@ export async function PATCH(request: NextRequest) {
       .from('employees')
       .update(payload)
       .eq('id', id)
-      .select('id, full_name, mobile_number, department_id, is_active, registered_at')
+      .select('id, employee_code, full_name, mobile_number, department_id, is_active, account_status, registered_at')
       .single();
 
     if (error) {

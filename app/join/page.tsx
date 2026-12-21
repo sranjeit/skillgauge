@@ -1,9 +1,9 @@
 'use client';
 
-import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { QrCode } from 'lucide-react';
+import { QrCode, RefreshCw } from 'lucide-react';
 import { EmployeeShell } from '@/components/shell/EmployeeShell';
 import { GaugeIcon } from '@/components/ui/Logo';
 import { Card } from '@/components/ui/Card';
@@ -14,18 +14,37 @@ import { Pill } from '@/components/ui/Pill';
 import { Skeleton } from '@/components/ui/States';
 import { QrScanner, type QrScanResult } from '@/components/ui/QrScanner';
 
-type Step = 'entry' | 'new' | 'set_passcode' | 'login' | 'waiting';
+type Step =
+  | 'entry'
+  | 'authenticated'
+  | 'new'
+  | 'pending_approval'
+  | 'rejected_account'
+  | 'set_passcode'
+  | 'set_pin_only'
+  | 'login'
+  | 'waiting';
+
+interface EmpInfo {
+  employeeCode?: string;
+  fullName: string;
+  departmentName?: string;
+  accountStatus?: string;
+  registeredAt?: string;
+  rejectionReason?: string | null;
+}
 
 function JoinFlow() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialQrToken = searchParams.get('t') || '';
+  const initialCode = (searchParams.get('code') || '').toUpperCase();
 
   const [step, setStep] = useState<Step>('entry');
   const [qrToken, setQrToken] = useState(initialQrToken);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [showCodeField, setShowCodeField] = useState(false);
-  const [sessionCode, setSessionCode] = useState('');
+  const [showCodeField, setShowCodeField] = useState(Boolean(initialCode));
+  const [sessionCode, setSessionCode] = useState(initialCode);
   const [mobile, setMobile] = useState('');
   const [fullName, setFullName] = useState('');
   const [deptSearch, setDeptSearch] = useState('');
@@ -38,14 +57,42 @@ function JoinFlow() {
   const [mustChange, setMustChange] = useState(false);
 
   const [sessionInfo, setSessionInfo] = useState<{ id: string; name: string; examName: string } | null>(null);
-  const [empInfo, setEmpInfo] = useState<{ fullName: string; departmentName: string } | null>(null);
+  const [empInfo, setEmpInfo] = useState<EmpInfo | null>(null);
   const [statusData, setStatusData] = useState<any>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   }, []);
+
+  // Auto-detect already-authenticated employee when QR token or session code is present
+  const tryAuthenticatedLookup = useCallback(async (token: string, code: string) => {
+    if (!token && code.length < 6) return;
+    try {
+      const res = await fetch('/api/join/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qrToken: token, sessionCode: code, useSession: true }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.mode === 'authenticated') {
+        setSessionInfo(data.session);
+        setEmpInfo(data.employee);
+        setStep('authenticated');
+      }
+    } catch {
+      // Ignore silent check; user can still enter mobile number manually
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialQrToken || initialCode.length >= 6) {
+      tryAuthenticatedLookup(initialQrToken, initialCode);
+    }
+  }, [initialQrToken, initialCode, tryAuthenticatedLookup]);
 
   useEffect(() => {
     if (step !== 'waiting' || !sessionInfo?.id) return;
@@ -80,6 +127,7 @@ function JoinFlow() {
     }
     setBusy(true);
     setError(null);
+    setStatusNotice(null);
     try {
       const res = await fetch('/api/join/lookup', {
         method: 'POST',
@@ -98,12 +146,23 @@ function JoinFlow() {
         return;
       }
       setSessionInfo(data.session);
-      if (data.mode === 'new') {
+      if (data.mode === 'authenticated') {
+        setEmpInfo(data.employee);
+        setStep('authenticated');
+      } else if (data.mode === 'new') {
         setDepartments(data.departments || []);
         if (data.departments?.[0]) setDepartmentId(data.departments[0].id);
         setStep('new');
+      } else if (data.mode === 'pending_approval') {
+        setEmpInfo(data.employee);
+        setStep('pending_approval');
+      } else if (data.mode === 'rejected_account') {
+        setEmpInfo(data.employee);
+        setStep('rejected_account');
       } else if (data.mode === 'set_passcode') {
         setEmpInfo(data.employee);
+        setPasscode('');
+        setConfirmPasscode('');
         setStep('set_passcode');
       } else {
         setEmpInfo(data.employee);
@@ -118,23 +177,41 @@ function JoinFlow() {
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleAuthenticatedJoin() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/join/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          qrToken,
+          sessionCode: sessionCode.trim().toUpperCase(),
+          useSession: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Couldn't join this session. Try again.");
+        return;
+      }
+      setStep('waiting');
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNewRegistration(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (step === 'new' && !fullName.trim()) {
+    if (!fullName.trim()) {
       setError('Enter your full name.');
       return;
     }
-    if ((step === 'new' || step === 'set_passcode') && passcode !== confirmPasscode) {
-      setError("Passcodes don't match.");
-      return;
-    }
-    if (passcode.length !== 4) {
-      setError('Enter a 4-digit passcode.');
-      return;
-    }
-    if (mustChange && (newPasscode.length !== 4 || newPasscode !== confirmNewPasscode)) {
-      setError('Enter and confirm your new 4-digit passcode.');
+    if (!departmentId) {
+      setError('Select your department.');
       return;
     }
 
@@ -147,8 +224,136 @@ function JoinFlow() {
           qrToken,
           sessionCode: sessionCode.trim().toUpperCase(),
           mobile,
-          fullName,
+          fullName: fullName.trim(),
           departmentId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Couldn't submit your registration. Try again.");
+        return;
+      }
+      if (data.mode === 'pending_approval') {
+        const deptName = departments.find((d) => d.id === departmentId)?.name;
+        setEmpInfo({
+          employeeCode: data.employee?.employeeCode,
+          fullName: data.employee?.fullName || fullName.trim(),
+          departmentName: deptName,
+          accountStatus: 'pending_approval',
+          registeredAt: data.employee?.registeredAt,
+        });
+        setStep('pending_approval');
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCheckApprovalStatus() {
+    setBusy(true);
+    setError(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/employee/set-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, action: 'status' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Could not check registration status.');
+        return;
+      }
+      const emp = data.employee;
+      setEmpInfo({
+        employeeCode: emp.employeeCode,
+        fullName: emp.fullName,
+        departmentName: emp.departmentName,
+        accountStatus: emp.accountStatus,
+        registeredAt: emp.registeredAt,
+        rejectionReason: emp.rejectionReason,
+      });
+
+      if (emp.accountStatus === 'pending_approval') {
+        setStatusNotice('Still awaiting Coordinator verification. Please check again shortly.');
+      } else if (emp.accountStatus === 'rejected') {
+        setStep('rejected_account');
+      } else if (emp.accountStatus === 'active') {
+        if (!emp.hasPasscode) {
+          setPasscode('');
+          setConfirmPasscode('');
+          setStep(data.sessionOpen ? 'set_passcode' : 'set_pin_only');
+        } else if (data.sessionOpen) {
+          setStep('login');
+        } else {
+          router.push('/employee/login');
+        }
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSetPinOnly(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (passcode.length !== 4) {
+      setError('Enter a 4-digit PIN.');
+      return;
+    }
+    if (passcode !== confirmPasscode) {
+      setError("PINs don't match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/employee/set-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile, passcode, confirmPasscode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Could not save PIN.');
+        return;
+      }
+      router.push('/employee/dashboard');
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (step === 'set_passcode' && passcode !== confirmPasscode) {
+      setError("PINs don't match.");
+      return;
+    }
+    if (passcode.length !== 4) {
+      setError('Enter a 4-digit PIN.');
+      return;
+    }
+    if (mustChange && (newPasscode.length !== 4 || newPasscode !== confirmNewPasscode)) {
+      setError('Enter and confirm your new 4-digit PIN.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await fetch('/api/join/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          qrToken,
+          sessionCode: sessionCode.trim().toUpperCase(),
+          mobile,
           passcode,
           confirmPasscode,
           ...(mustChange ? { newPasscode, confirmNewPasscode } : {}),
@@ -157,7 +362,7 @@ function JoinFlow() {
       const data = await res.json();
       if (data.requiresPasscodeChange) {
         setMustChange(true);
-        setError('Temporary code accepted. Set a new 4-digit passcode to continue.');
+        setError('Temporary code accepted. Set a new 4-digit PIN to continue.');
         return;
       }
       if (!res.ok) {
@@ -181,6 +386,12 @@ function JoinFlow() {
   const filteredDepts = departments.filter((d) =>
     d.name.toLowerCase().includes(deptSearch.trim().toLowerCase()),
   );
+
+  const returnJoinUrl = qrToken
+    ? `/join?t=${encodeURIComponent(qrToken)}`
+    : sessionCode
+      ? `/join?code=${encodeURIComponent(sessionCode.trim().toUpperCase())}`
+      : '/join';
 
   if (step === 'waiting') {
     const pStatus = statusData?.participantStatus || 'waiting';
@@ -211,19 +422,22 @@ function JoinFlow() {
     return (
       <div className="my-auto space-y-5">
         <Card className="space-y-4 p-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h1 className="text-xl font-semibold text-slate-900">
-              {pStatus === 'rejected' ? 'Entry declined' : "You're registered"}
+              {pStatus === 'rejected' ? 'Entry declined' : 'Awaiting approval'}
             </h1>
             <Pill
               status={pStatus === 'rejected' ? 'rejected' : 'waiting'}
-              label={pStatus === 'rejected' ? 'Rejected' : 'Waiting for admin approval'}
+              label={pStatus === 'rejected' ? 'Rejected' : 'Waiting for approval'}
             />
           </div>
           <div className="space-y-0.5 text-sm">
             <div className="font-semibold text-slate-900">
               {statusData?.employeeName || empInfo?.fullName || fullName}
             </div>
+            {empInfo?.employeeCode && (
+              <div className="font-mono text-xs text-slate-500">{empInfo.employeeCode}</div>
+            )}
             <div className="text-slate-500">{statusData?.departmentName || empInfo?.departmentName}</div>
             <div className="pt-1 text-xs font-medium text-navy">
               {statusData?.examName || sessionInfo?.examName}
@@ -238,7 +452,7 @@ function JoinFlow() {
           ) : (
             <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
               <span className="h-2 w-2 animate-pulse rounded-full bg-amber-600" aria-hidden="true" />
-              <span>Keep this page open. It updates automatically when approved.</span>
+              <span>Your examination participation is awaiting approval. Please wait.</span>
             </div>
           )}
         </Card>
@@ -250,7 +464,15 @@ function JoinFlow() {
     <div className="my-auto space-y-6">
       <div className="flex flex-col items-center text-center">
         <GaugeIcon size={48} variant="navy" />
-        <h1 className="mt-3 text-2xl font-semibold text-slate-900">Join the exam</h1>
+        <h1 className="mt-3 text-2xl font-semibold text-slate-900">
+          {step === 'new'
+            ? 'Employee registration'
+            : step === 'pending_approval'
+              ? 'Registration submitted'
+              : step === 'rejected_account'
+                ? 'Registration rejected'
+                : 'Join the exam'}
+        </h1>
         <p className="mt-1 text-sm text-slate-500">
           {sessionInfo ? sessionInfo.examName : 'Enter your mobile number to continue.'}
         </p>
@@ -273,9 +495,11 @@ function JoinFlow() {
                 if (res.qrToken) {
                   setQrToken(res.qrToken);
                   setShowCodeField(false);
+                  tryAuthenticatedLookup(res.qrToken, '');
                 } else if (res.sessionCode) {
                   setSessionCode(res.sessionCode);
                   setShowCodeField(true);
+                  tryAuthenticatedLookup('', res.sessionCode);
                 }
               }}
             />
@@ -371,9 +595,46 @@ function JoinFlow() {
           )
         )}
 
+        {step === 'authenticated' && empInfo && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-4 text-sm space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">{empInfo.fullName}</span>
+                {empInfo.employeeCode && (
+                  <span className="rounded bg-white px-2 py-0.5 font-mono text-xs font-medium text-navy ring-1 ring-slate-200">
+                    {empInfo.employeeCode}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
+            </div>
+            <Button type="button" fullWidth size="lg" disabled={busy} onClick={handleAuthenticatedJoin}>
+              {busy ? 'Joining...' : 'Join examination'}
+            </Button>
+            <button
+              type="button"
+              onClick={() => { setStep('entry'); setEmpInfo(null); }}
+              className="w-full text-center text-xs font-medium text-slate-500 underline"
+            >
+              Not you? Use another mobile number
+            </button>
+          </div>
+        )}
+
         {step === 'new' && (
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <Input id="reg-name" label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" />
+          <form onSubmit={handleNewRegistration} noValidate className="space-y-4">
+            <div className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm">
+              <div className="text-xs text-slate-500">Mobile number</div>
+              <div className="font-mono font-medium text-slate-900">{mobile}</div>
+            </div>
+            <Input
+              id="reg-name"
+              label="Full name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Your full name"
+              required
+            />
             <div className="space-y-1.5">
               <label htmlFor="reg-dept" className="block text-sm font-medium text-slate-800">Department</label>
               {departments.length > 6 && (
@@ -395,24 +656,111 @@ function JoinFlow() {
                 {filteredDepts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </div>
-            <PasscodeInput id="reg-pin" label="Create passcode" value={passcode} onChange={setPasscode} />
-            <PasscodeInput id="reg-pin-confirm" label="Confirm passcode" value={confirmPasscode} onChange={setConfirmPasscode} />
+            <p className="text-xs text-slate-500">
+              Your Employee ID will be generated automatically. You will create your 4-digit PIN after Coordinator verification.
+            </p>
             <Button type="submit" fullWidth size="lg" disabled={busy}>
-              {busy ? 'Creating account...' : 'Create account and join'}
+              {busy ? 'Submitting...' : 'Submit registration'}
             </Button>
           </form>
         )}
 
+        {step === 'pending_approval' && empInfo && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Registration status</span>
+              <Pill status="pending_approval" />
+            </div>
+            <p className="rounded-xl bg-amber-50 p-3.5 text-sm text-amber-950 ring-1 ring-amber-200">
+              Your registration has been submitted. Please wait for Coordinator verification.
+            </p>
+            <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+              {empInfo.employeeCode && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Employee ID</span>
+                  <span className="font-mono font-semibold text-navy">{empInfo.employeeCode}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">Name</span>
+                <span className="font-medium text-slate-900">{empInfo.fullName}</span>
+              </div>
+              {empInfo.departmentName && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Department</span>
+                  <span className="text-slate-800">{empInfo.departmentName}</span>
+                </div>
+              )}
+            </div>
+            {statusNotice && (
+              <p className="text-center text-xs text-slate-600">{statusNotice}</p>
+            )}
+            <Button type="button" fullWidth size="lg" variant="secondary" disabled={busy} onClick={handleCheckApprovalStatus}>
+              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {busy ? 'Checking...' : 'Check approval status'}
+            </Button>
+          </div>
+        )}
+
+        {step === 'rejected_account' && empInfo && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Account status</span>
+              <Pill status="rejected" />
+            </div>
+            <div className="rounded-xl bg-red-50 p-4 text-sm text-red-900 ring-1 ring-red-200 space-y-1">
+              <p className="font-medium">Your employee registration was rejected.</p>
+              {empInfo.rejectionReason && <p className="text-xs text-red-800">Reason: {empInfo.rejectionReason}</p>}
+              <p className="text-xs text-red-800">Rejected accounts cannot join examinations. Please contact your Coordinator.</p>
+            </div>
+            {empInfo.employeeCode && (
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-sm">
+                <span className="text-slate-500">Employee ID</span>
+                <span className="font-mono font-medium text-slate-700">{empInfo.employeeCode}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {step === 'set_passcode' && empInfo && (
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <div className="rounded-xl bg-slate-50 p-3.5 text-sm">
-              <div className="font-semibold text-slate-900">{empInfo.fullName}</div>
-              <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
+            <div className="rounded-xl bg-emerald-50 p-3.5 text-sm ring-1 ring-emerald-200">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">{empInfo.fullName}</span>
+                {empInfo.employeeCode && (
+                  <span className="font-mono text-xs font-semibold text-navy">{empInfo.employeeCode}</span>
+                )}
+              </div>
+              <div className="text-xs text-slate-600">{empInfo.departmentName}</div>
+              <div className="mt-1 text-xs font-medium text-emerald-800">
+                Account approved. Create your 4-digit PIN to join.
+              </div>
             </div>
-            <PasscodeInput id="set-pin" label="Set passcode" value={passcode} onChange={setPasscode} />
-            <PasscodeInput id="set-pin-confirm" label="Confirm passcode" value={confirmPasscode} onChange={setConfirmPasscode} />
+            <PasscodeInput id="set-pin" label="Create 4-digit PIN" value={passcode} onChange={setPasscode} />
+            <PasscodeInput id="set-pin-confirm" label="Confirm 4-digit PIN" value={confirmPasscode} onChange={setConfirmPasscode} />
             <Button type="submit" fullWidth size="lg" disabled={busy}>
-              {busy ? 'Saving...' : 'Set passcode and join'}
+              {busy ? 'Saving...' : 'Save PIN and join'}
+            </Button>
+          </form>
+        )}
+
+        {step === 'set_pin_only' && empInfo && (
+          <form onSubmit={handleSetPinOnly} noValidate className="space-y-4">
+            <div className="rounded-xl bg-emerald-50 p-3.5 text-sm ring-1 ring-emerald-200 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">{empInfo.fullName}</span>
+                {empInfo.employeeCode && (
+                  <span className="font-mono text-xs font-semibold text-navy">{empInfo.employeeCode}</span>
+                )}
+              </div>
+              <div className="text-xs text-emerald-800">
+                Your account is now active. Registration for the earlier exam has closed, so create your 4-digit PIN to access your Employee Home.
+              </div>
+            </div>
+            <PasscodeInput id="set-pin-only" label="Create 4-digit PIN" value={passcode} onChange={setPasscode} />
+            <PasscodeInput id="set-pin-only-confirm" label="Confirm 4-digit PIN" value={confirmPasscode} onChange={setConfirmPasscode} />
+            <Button type="submit" fullWidth size="lg" disabled={busy}>
+              {busy ? 'Saving...' : 'Save PIN and continue'}
             </Button>
           </form>
         )}
@@ -420,19 +768,24 @@ function JoinFlow() {
         {step === 'login' && empInfo && (
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div className="rounded-xl bg-slate-50 p-3.5 text-sm">
-              <div className="font-semibold text-slate-900">{empInfo.fullName}</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">{empInfo.fullName}</span>
+                {empInfo.employeeCode && (
+                  <span className="font-mono text-xs font-medium text-navy">{empInfo.employeeCode}</span>
+                )}
+              </div>
               <div className="text-xs text-slate-500">{empInfo.departmentName}</div>
             </div>
             <PasscodeInput
               id="login-pin"
-              label={mustChange ? 'Temporary code' : 'Passcode'}
+              label={mustChange ? 'Temporary code' : '4-digit PIN'}
               value={passcode}
               onChange={setPasscode}
             />
             {mustChange && (
               <>
-                <PasscodeInput id="login-new-pin" label="New passcode" value={newPasscode} onChange={setNewPasscode} />
-                <PasscodeInput id="login-new-pin-c" label="Confirm new passcode" value={confirmNewPasscode} onChange={setConfirmNewPasscode} />
+                <PasscodeInput id="login-new-pin" label="New 4-digit PIN" value={newPasscode} onChange={setNewPasscode} />
+                <PasscodeInput id="login-new-pin-c" label="Confirm new PIN" value={confirmNewPasscode} onChange={setConfirmNewPasscode} />
               </>
             )}
             <Button type="submit" fullWidth size="lg" disabled={busy}>
@@ -443,8 +796,13 @@ function JoinFlow() {
       </Card>
 
       <p className="text-center text-sm text-slate-600">
-        Checking past results?{' '}
-        <Link href="/employee/login" className="font-medium text-navy underline">Sign in</Link>
+        Already have an account?{' '}
+        <Link
+          href={`/employee/login?next=${encodeURIComponent(returnJoinUrl)}`}
+          className="font-medium text-navy underline"
+        >
+          Sign in
+        </Link>
       </p>
     </div>
   );

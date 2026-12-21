@@ -20,6 +20,7 @@ export type PillStatus =
   | 'pass'
   | 'fail'
   | 'pending'
+  | 'pending_approval'
   | 'ready'
   | 'waiting'
   | 'approved'
@@ -40,6 +41,7 @@ const CONFIG: Record<PillStatus, { label: string; cls: string; Icon: any }> = {
   pass: { label: 'Pass', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200', Icon: CheckCircle2 },
   fail: { label: 'Fail', cls: 'bg-red-50 text-red-800 ring-red-200', Icon: XCircle },
   pending: { label: 'Pending', cls: 'bg-slate-100 text-slate-700 ring-slate-200', Icon: Clock },
+  pending_approval: { label: 'Pending approval', cls: 'bg-amber-50 text-amber-900 ring-amber-200', Icon: Hourglass },
   ready: { label: 'Ready', cls: 'bg-sky-50 text-sky-900 ring-sky-200', Icon: Clock },
   waiting: { label: 'Waiting', cls: 'bg-amber-50 text-amber-900 ring-amber-200', Icon: Hourglass },
   approved: { label: 'Approved', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200', Icon: Check },

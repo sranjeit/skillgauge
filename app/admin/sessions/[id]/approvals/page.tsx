@@ -17,6 +17,7 @@ type FilterTab = 'waiting' | 'approved' | 'rejected';
 interface Participant {
   id: string;
   employee_id: string;
+  employee_code?: string | null;
   full_name: string;
   department_name: string;
   mobile_number: string;
@@ -33,6 +34,7 @@ export default function SessionApprovalsPage() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [counts, setCounts] = useState({ waiting: 0, approved: 0, rejected: 0 });
   const [tab, setTab] = useState<FilterTab>('waiting');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,7 +100,16 @@ export default function SessionApprovalsPage() {
     setRejectReason('');
   }
 
-  const filtered = participants.filter((p) => p.status === tab);
+  const q = search.trim().toLowerCase();
+  const filtered = participants.filter((p) => {
+    if (p.status !== tab) return false;
+    if (!q) return true;
+    return (
+      p.full_name.toLowerCase().includes(q) ||
+      (p.employee_code || '').toLowerCase().includes(q) ||
+      p.department_name.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -117,19 +128,29 @@ export default function SessionApprovalsPage() {
         </div>
       </div>
 
-      <div className="flex gap-1 border-b border-slate-200">
-        {(['waiting', 'approved', 'rejected'] as FilterTab[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={`px-4 py-2.5 text-body-desktop font-medium capitalize transition-colors ${
-              tab === t ? 'border-b-2 border-navy text-navy' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {t} ({counts[t]})
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2">
+        <div className="flex gap-1">
+          {(['waiting', 'approved', 'rejected'] as FilterTab[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`px-4 py-2 text-body-desktop font-medium capitalize transition-colors ${
+                tab === t ? 'border-b-2 border-navy text-navy' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {t} ({counts[t]})
+            </button>
+          ))}
+        </div>
+        <div className="w-full sm:w-64">
+          <Input
+            label="Search"
+            placeholder="Name, Employee ID, or department"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
       </div>
 
       {loading && !session ? (
@@ -153,6 +174,7 @@ export default function SessionApprovalsPage() {
             <table className="w-full text-left text-body-desktop">
               <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-caption font-semibold text-slate-600">
                 <tr>
+                  <th className="px-4 py-3">Employee ID</th>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Department</th>
                   <th className="px-4 py-3">Mobile</th>
@@ -164,6 +186,7 @@ export default function SessionApprovalsPage() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((p, idx) => (
                   <tr key={p.id} className={idx % 2 === 1 ? 'bg-slate-50/50 hover:bg-slate-50' : 'hover:bg-slate-50'}>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">{p.employee_code || '—'}</td>
                     <td className="px-4 py-3 font-medium text-slate-900">{p.full_name}</td>
                     <td className="px-4 py-3 text-slate-600">{p.department_name}</td>
                     <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{p.mobile_number}</td>

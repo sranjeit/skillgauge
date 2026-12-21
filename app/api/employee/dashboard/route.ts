@@ -14,6 +14,7 @@ export async function GET() {
       { data: clearances },
       { data: cooldowns },
       { data: results },
+      { data: activeParts },
     ] = await Promise.all([
       supabase.from('exams').select('id, name, passing_percentage, all_departments, is_active').eq('is_active', true).order('name'),
       supabase.from('exam_departments').select('exam_id, department_id').eq('department_id', emp.department_id),
@@ -24,7 +25,30 @@ export async function GET() {
         .select('id, attempt_id, exam_id, score_percentage, is_passed, computed_at, is_corrected, exams(name)')
         .eq('employee_id', emp.id)
         .order('computed_at', { ascending: false }),
+      supabase
+        .from('session_participants')
+        .select('session_id, status, exam_sessions(id, name, status, ends_at, exams(name))')
+        .eq('employee_id', emp.id)
+        .in('status', ['waiting', 'approved', 'in_progress'])
+        .order('updated_at', { ascending: false })
+        .limit(5),
     ]);
+
+    const activeRow = (activeParts || []).find((p: any) => {
+      const st = p.exam_sessions?.status;
+      return st === 'in_progress' || st === 'ready';
+    }) as any;
+
+    const activeExam = activeRow
+      ? {
+          session_id: activeRow.session_id,
+          session_name: activeRow.exam_sessions?.name || 'Session',
+          exam_name: activeRow.exam_sessions?.exams?.name || 'Exam',
+          session_status: activeRow.exam_sessions?.status,
+          participant_status: activeRow.status,
+          ends_at: activeRow.exam_sessions?.ends_at || null,
+        }
+      : null;
 
     const deptExamIds = new Set((examDepts || []).map((ed) => ed.exam_id));
     const clearedSet = new Set((clearances || []).map((c) => c.exam_id));
@@ -64,7 +88,13 @@ export async function GET() {
     });
 
     return NextResponse.json({
-      employee: { full_name: emp.full_name, department_name: emp.department_name },
+      employee: {
+        employee_code: emp.employee_code,
+        full_name: emp.full_name,
+        department_name: emp.department_name,
+        account_status: emp.account_status,
+      },
+      activeExam,
       examsTakenCount: bestByExam.size, // Distinct exams attempted
       pendingExams,
       bestPerExam: Array.from(bestByExam.values()),

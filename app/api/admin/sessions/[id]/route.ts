@@ -54,7 +54,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     const [{ data: participants }, { data: attempts }] = await Promise.all([
       supabase
         .from('session_participants')
-        .select('id, employee_id, status, is_latecomer, join_source, joined_at, approved_at, rejected_at, rejection_reason, last_seen_at, employees(full_name, mobile_number, departments(name))')
+        .select('id, employee_id, status, is_latecomer, join_source, joined_at, approved_at, rejected_at, rejection_reason, last_seen_at, employees(employee_code, full_name, mobile_number, departments(name))')
         .eq('session_id', sessionId)
         .order('joined_at', { ascending: false }),
       supabase
@@ -72,6 +72,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       return {
         id: p.id,
         employee_id: p.employee_id,
+        employee_code: p.employees?.employee_code || null,
         full_name: p.employees?.full_name || 'Unknown',
         department_name: p.employees?.departments?.name || 'Unknown',
         mobile_number: isSuperAdmin ? p.employees?.mobile_number : maskMobile(p.employees?.mobile_number || ''),

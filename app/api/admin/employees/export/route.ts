@@ -19,24 +19,30 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('employees')
-      .select('id, full_name, mobile_number, is_active, registered_at, departments(id, name)')
+      .select('id, employee_code, full_name, mobile_number, is_active, account_status, registered_at, departments(id, name)')
       .order('registered_at', { ascending: false });
 
     if (departmentId && departmentId !== 'all') {
       query = query.eq('department_id', departmentId);
     }
 
-    if (status === 'active') {
-      query = query.eq('is_active', true);
+    if (status === 'pending_approval') {
+      query = query.eq('account_status', 'pending_approval');
+    } else if (status === 'rejected') {
+      query = query.eq('account_status', 'rejected');
+    } else if (status === 'active') {
+      query = query.eq('account_status', 'active').eq('is_active', true);
     } else if (status === 'inactive') {
-      query = query.eq('is_active', false);
+      query = query.eq('account_status', 'active').eq('is_active', false);
     }
 
     if (search) {
-      if (/^[0-9]+$/.test(search)) {
+      if (/^sg-/i.test(search)) {
+        query = query.ilike('employee_code', `%${search}%`);
+      } else if (/^[0-9]+$/.test(search)) {
         query = query.ilike('mobile_number', `%${search}%`);
       } else {
-        query = query.ilike('full_name', `%${search}%`);
+        query = query.or(`full_name.ilike.%${search}%,employee_code.ilike.%${search}%`);
       }
     }
 
@@ -56,21 +62,31 @@ export async function GET(request: NextRequest) {
         ? new Date(emp.registered_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
         : '';
 
+      const statusLabel =
+        emp.account_status === 'pending_approval'
+          ? 'Pending Approval'
+          : emp.account_status === 'rejected'
+            ? 'Rejected'
+            : emp.is_active
+              ? 'Active'
+              : 'Inactive';
+
       return [
+        emp.employee_code || '',
         emp.full_name,
         mobile,
         emp.departments?.name || 'Unknown',
-        emp.is_active ? 'Active' : 'Inactive',
+        statusLabel,
         regDate,
       ];
     });
 
-    const headers = ['Employee Name', 'Mobile Number', 'Department', 'Status', 'Registered Date'];
+    const headers = ['Employee ID', 'Employee Name', 'Mobile Number', 'Department', 'Status', 'Registered Date'];
     const sheetData = [headers, ...rows];
 
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet(sheetData);
-    ws['!cols'] = [{ wch: 25 }, { wch: 18 }, { wch: 20 }, { wch: 12 }, { wch: 22 }];
+    ws['!cols'] = [{ wch: 14 }, { wch: 25 }, { wch: 18 }, { wch: 20 }, { wch: 18 }, { wch: 22 }];
     XLSX.utils.book_append_sheet(wb, ws, 'Employees');
 
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
