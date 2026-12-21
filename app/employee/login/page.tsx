@@ -3,6 +3,7 @@
 import { Suspense, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowRight, QrCode, UserPlus } from 'lucide-react';
 import { EmployeeShell } from '@/components/shell/EmployeeShell';
 import { GaugeIcon } from '@/components/ui/Logo';
 import { Card } from '@/components/ui/Card';
@@ -252,12 +253,33 @@ function EmployeeLoginForm() {
         </form>
       </Dialog>
 
-      <p className="text-center text-sm text-slate-600">
-        In a training room?{' '}
-        <Link href="/join" className="font-medium text-navy underline">
-          Join an exam
+      {/* Clear First-Time User / New Registration guidance card */}
+      <Card className="space-y-3 rounded-2xl border-sky-200/80 bg-sky-50/50 p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy/10 text-navy">
+            <UserPlus className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-slate-900">First time here? New user</h2>
+            <p className="text-xs leading-relaxed text-slate-600">
+              Don&apos;t have a 4-digit PIN yet? Scan the live Exam QR code (or enter the 6-character session code) shown by your Coordinator to register.
+            </p>
+          </div>
+        </div>
+        <Link href="/join" className="block">
+          <Button
+            type="button"
+            variant="secondary"
+            fullWidth
+            size="lg"
+            className="border border-navy/20 bg-white text-navy hover:bg-slate-50"
+          >
+            <QrCode className="h-4 w-4" aria-hidden="true" />
+            <span>Register / Join with QR or Code</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </Link>
-      </p>
+      </Card>
     </div>
   );
 }
