@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Trophy, Volume2, VolumeX } from 'lucide-react';
+import { Award, BarChart3, CheckCircle2, Sparkles, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { Logo } from '@/components/ui/Logo';
 import { ConfirmDialog } from '@/components/ui/Dialog';
-import { formatElapsed } from '@/lib/format';
+import { formatDateTimeIST, formatElapsed } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
 
 export default function BigScreenPage() {
@@ -109,11 +109,15 @@ export default function BigScreenPage() {
     }
   }
 
-  const bg = darkMode ? 'bg-navy-projector text-white' : 'bg-slate-50 text-slate-900';
-  const cardBg = darkMode ? 'bg-navy/70 ring-1 ring-white/10' : 'bg-white ring-1 ring-slate-200';
-  const muted = darkMode ? 'text-slate-300' : 'text-slate-600';
+  const bg = darkMode
+    ? 'bg-gradient-to-br from-[#09182f] via-navy-projector to-[#10294a] text-white'
+    : 'bg-gradient-to-br from-slate-50 via-white to-sky-50/60 text-slate-900';
+  const cardBg = darkMode
+    ? 'bg-white/[0.06] ring-1 ring-white/12 backdrop-blur-md'
+    : 'bg-white ring-1 ring-slate-200/90 shadow-sm';
+  const muted = darkMode ? 'text-sky-200/75' : 'text-slate-500';
   const btnCls = darkMode
-    ? 'inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2 text-body-desktop font-medium text-white hover:bg-white/20 transition-colors'
+    ? 'inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-4 py-2 text-body-desktop font-medium text-white ring-1 ring-white/15 hover:bg-white/20 transition-colors'
     : 'inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-body-desktop font-medium text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 transition-colors';
 
   if (!data) {
@@ -125,17 +129,42 @@ export default function BigScreenPage() {
     );
   }
 
+  // =========================================================================
+  // SUMMARY MODE (Session Completed — Executive Projector View)
+  // =========================================================================
   if (data.mode === 'summary') {
     const s = data.summary;
     const holders = (s.all_time_best?.holders || []).join(', ');
+    const distribution: { label: string; count: number }[] = s.distribution || [];
+    const maxBucket = Math.max(1, ...distribution.map((b) => b.count));
+
     return (
-      <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-10 transition-opacity duration-200 ${bg}`}>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <p className={`text-body-desktop font-medium ${muted}`}>Session completed</p>
-            <h1 className="text-4xl font-semibold">{s.session_name}</h1>
+      <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-8 lg:p-10 ${bg}`}>
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                  darkMode
+                    ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30'
+                    : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Session completed
+              </span>
+              {s.completed_at && (
+                <span className={`text-xs ${muted}`}>{formatDateTimeIST(s.completed_at)}</span>
+              )}
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{s.session_name}</h1>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/reports" className={btnCls}>
+              <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              View Reports
+            </Link>
             <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
               {darkMode ? 'Light theme' : 'Dark theme'}
             </button>
@@ -145,86 +174,194 @@ export default function BigScreenPage() {
           </div>
         </div>
 
-        <div className="my-auto grid gap-6 py-8 md:grid-cols-2 lg:grid-cols-4">
-          <div className={`rounded-2xl p-8 md:col-span-2 lg:col-span-1 ${cardBg}`}>
-            <div className={`flex items-center gap-2 text-body-desktop font-medium ${muted}`}>
-              <Trophy className="h-5 w-5 text-amber-400" /> Top scorer
-            </div>
-            {s.top_scorers?.length > 0 ? (
-              <div className="mt-4 space-y-2">
-                {s.top_scorers.map((t: any, idx: number) => (
-                  <div key={idx}>
-                    <div className="text-3xl font-semibold text-emerald-400">{t.full_name}</div>
-                    <div className="text-5xl font-bold tabular-nums">{t.score_percentage}%</div>
-                  </div>
-                ))}
+        {/* Main Content Grid: Hero Top Performer Spotlight + Metrics + Vertical Score Distribution */}
+        <div className="my-auto grid gap-6 py-6 lg:grid-cols-12">
+          {/* Left: Top Performer Hero Spotlight */}
+          <div
+            className={`relative flex flex-col justify-between overflow-hidden rounded-3xl p-8 lg:col-span-5 ${
+              darkMode
+                ? 'bg-gradient-to-br from-amber-500/15 via-white/[0.07] to-emerald-500/10 ring-1 ring-amber-300/30'
+                : 'bg-gradient-to-br from-amber-50 via-white to-emerald-50/70 ring-1 ring-amber-200 shadow-md'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 text-sm font-semibold uppercase tracking-wider text-amber-400">
+                <Trophy className="h-5 w-5" aria-hidden="true" />
+                <span>Top Performer</span>
               </div>
-            ) : (
-              <div className="mt-4 text-3xl font-semibold">—</div>
-            )}
-          </div>
+              {s.is_new_record && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 shadow-sm">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  All-Time Record
+                </span>
+              )}
+            </div>
 
-          <div className={`rounded-2xl p-8 ${cardBg}`}>
-            <div className={`text-body-desktop font-medium ${muted}`}>Participants</div>
-            <div className="mt-4 text-6xl font-bold tabular-nums">{s.participant_count}</div>
-          </div>
+            <div className="my-8">
+              {s.top_scorers?.length > 0 ? (
+                <div className="space-y-4">
+                  {s.top_scorers.map((t: any, idx: number) => (
+                    <div key={idx} className="space-y-1">
+                      <div
+                        className={`text-4xl font-bold tracking-tight lg:text-5xl ${
+                          darkMode ? 'text-emerald-300' : 'text-emerald-700'
+                        }`}
+                      >
+                        {t.full_name}
+                      </div>
+                      <div className="text-6xl font-extrabold tabular-nums tracking-tight lg:text-7xl">
+                        {t.score_percentage}%
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-4xl font-semibold opacity-60">No submissions</div>
+              )}
+            </div>
 
-          <div className={`rounded-2xl p-8 ${cardBg}`}>
-            <div className={`text-body-desktop font-medium ${muted}`}>Session average</div>
-            <div className="mt-4 text-6xl font-bold tabular-nums">
-              {s.average_score !== null ? `${s.average_score}%` : '—'}
+            <div className={`border-t pt-4 ${darkMode ? 'border-white/10' : 'border-slate-200'}`}>
+              <div className={`text-xs font-medium uppercase tracking-wider ${muted}`}>All-Time Best</div>
+              <div className="mt-1 flex items-baseline gap-3">
+                <span className="text-2xl font-bold tabular-nums text-amber-400">
+                  {s.all_time_best?.score_percentage !== null && s.all_time_best?.score_percentage !== undefined
+                    ? `${s.all_time_best.score_percentage}%`
+                    : '—'}
+                </span>
+                {holders && <span className="truncate text-base font-semibold">{holders}</span>}
+              </div>
             </div>
           </div>
 
-          <div className={`rounded-2xl p-8 ${cardBg}`}>
-            <div className={`text-body-desktop font-medium ${muted}`}>All-time best</div>
-            <div className="mt-4 text-5xl font-bold tabular-nums text-amber-400">
-              {s.all_time_best?.score_percentage !== null && s.all_time_best?.score_percentage !== undefined
-                ? `${s.all_time_best.score_percentage}%`
-                : '—'}
+          {/* Right: 3 KPI Tiles + Vertical Score Distribution Chart */}
+          <div className="flex flex-col gap-6 lg:col-span-7">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className={`rounded-2xl p-6 ${cardBg}`}>
+                <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${muted}`}>
+                  <Users className="h-4 w-4" aria-hidden="true" />
+                  Participants
+                </div>
+                <div className="mt-3 text-5xl font-bold tabular-nums">{s.participant_count}</div>
+              </div>
+
+              <div className={`rounded-2xl p-6 ${cardBg}`}>
+                <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${muted}`}>
+                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                  Session Average
+                </div>
+                <div className="mt-3 text-5xl font-bold tabular-nums text-sky-400">
+                  {s.average_score !== null ? `${s.average_score}%` : '—'}
+                </div>
+              </div>
+
+              <div className={`rounded-2xl p-6 ${cardBg}`}>
+                <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${muted}`}>
+                  <Award className="h-4 w-4" aria-hidden="true" />
+                  Pass Rate
+                </div>
+                <div className="mt-3 text-5xl font-bold tabular-nums text-emerald-400">
+                  {s.pass_rate_pct !== undefined ? `${s.pass_rate_pct}%` : '—'}
+                </div>
+                <div className={`mt-1.5 text-xs ${muted}`}>
+                  {s.passed_count ?? 0} of {s.participant_count} passed
+                  {s.passing_percentage ? ` (Pass ≥ ${s.passing_percentage}%)` : ''}
+                </div>
+              </div>
             </div>
-            {holders && <div className="mt-2 text-xl font-semibold">{holders}</div>}
+
+            {/* Vertical Score Distribution Chart (Anonymous Aggregate) */}
+            <div className={`flex flex-1 flex-col justify-between rounded-3xl p-6 ${cardBg}`}>
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold">Score Distribution (Anonymous)</h2>
+                <span className={`text-xs ${muted}`}>Number of participants per band</span>
+              </div>
+
+              <div className="mt-6 grid h-48 grid-cols-4 items-end gap-6 px-4">
+                {distribution.map((bucket, idx) => {
+                  const pctH = bucket.count === 0 ? 6 : Math.max(16, Math.round((bucket.count / maxBucket) * 100));
+                  const barColors = [
+                    'from-rose-500 to-rose-400',
+                    'from-amber-500 to-amber-400',
+                    'from-sky-500 to-sky-400',
+                    'from-emerald-500 to-emerald-400',
+                  ];
+                  return (
+                    <div key={bucket.label} className="flex h-full flex-col items-center justify-end gap-2">
+                      <span className="text-lg font-bold tabular-nums">{bucket.count}</span>
+                      <div className="flex w-full max-w-[72px] flex-1 items-end">
+                        <div
+                          className={`w-full rounded-t-xl bg-gradient-to-t transition-all duration-500 ${
+                            bucket.count === 0
+                              ? darkMode
+                                ? 'bg-white/10'
+                                : 'bg-slate-200'
+                              : barColors[idx]
+                          }`}
+                          style={{ height: `${pctH}%` }}
+                        />
+                      </div>
+                      <span className={`text-xs font-semibold ${muted}`}>{bucket.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between">
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
           <Logo variant={darkMode ? 'white' : 'navy'} />
-          <span className={`text-caption ${muted}`}>Live room assessment</span>
+          <span className={`text-xs font-medium tracking-wide ${muted}`}>
+            Designed &amp; Developed by Power Plant - C&amp;I Team
+          </span>
         </div>
       </div>
     );
   }
 
+  // =========================================================================
+  // LIVE MODE (Exam In Progress — Vertical Standings + Average Completion %)
+  // =========================================================================
   const lb = data.leaderboard;
   const band = remainingSec !== null ? getCountdownBand(remainingSec) : 'normal';
   const timerColor =
     band === 'danger'
-      ? darkMode ? 'text-red-400' : 'text-red-600'
+      ? darkMode
+        ? 'text-red-400'
+        : 'text-red-600'
       : band === 'warning'
-      ? darkMode ? 'text-amber-300' : 'text-amber-600'
-      : darkMode ? 'text-emerald-400' : 'text-emerald-600';
+        ? darkMode
+          ? 'text-amber-300'
+          : 'text-amber-600'
+        : darkMode
+          ? 'text-emerald-400'
+          : 'text-emerald-600';
+
   const topParticipants: { rank: number; display_key: string; full_name: string; score_percentage: number }[] =
     lb.top_participants || [];
   const unlabelledCount: number = lb.unlabelled_bar_count || 0;
+  const avgCompletionPct: number = Number(lb.avg_completion_pct ?? 0);
+  const submittedCount: number = Number(lb.submitted_count ?? 0);
 
   return (
-    <div className={`fixed inset-0 z-50 flex flex-col overflow-y-auto p-8 ${bg}`}>
+    <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-6 lg:p-8 ${bg}`}>
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
         <div className="space-y-1">
-          <p className={`text-caption font-medium ${muted}`}>Live examination</p>
-          <h1 className="text-3xl font-semibold">{lb.session_name}</h1>
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
+            <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight">{lb.session_name}</h1>
         </div>
 
         <div className="flex items-center gap-6">
           <div className="text-right">
-            <div className={`text-caption ${muted}`}>
-              {band === 'danger'
-                ? 'Final minute'
-                : band === 'warning'
-                ? 'Last 5 minutes'
-                : 'Time remaining'}
+            <div className={`text-xs font-medium uppercase tracking-wider ${muted}`}>
+              {band === 'danger' ? 'Final minute' : band === 'warning' ? 'Last 5 minutes' : 'Time remaining'}
             </div>
-            <div className={`font-mono text-5xl font-bold tabular-nums transition-colors duration-200 ${timerColor}`}>
+            <div className={`font-mono text-5xl font-extrabold tabular-nums transition-colors duration-200 ${timerColor}`}>
               {remainingSec !== null ? formatElapsed(remainingSec) : '--:--'}
             </div>
           </div>
@@ -263,74 +400,142 @@ export default function BigScreenPage() {
         </div>
       </div>
 
-      <div className="my-6 grid grid-cols-3 gap-4">
+      {/* 4 KPI Cards including Average Completion % */}
+      <div className="my-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className={`rounded-2xl p-5 ${cardBg}`}>
-          <div className={`text-caption font-medium ${muted}`}>Participants</div>
-          <div className="mt-1 text-4xl font-bold tabular-nums">{lb.approved_count}</div>
+          <div className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Participants</div>
+          <div className="mt-1.5 flex items-baseline gap-2.5">
+            <span className="text-4xl font-bold tabular-nums">{lb.approved_count}</span>
+            <span className={`text-xs font-medium ${muted}`}>{submittedCount} submitted</span>
+          </div>
         </div>
+
         <div className={`rounded-2xl p-5 ${cardBg}`}>
-          <div className={`text-caption font-medium ${muted}`}>Live average</div>
-          <div className="mt-1 text-4xl font-bold tabular-nums">
+          <div className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Average completion</div>
+          <div className="mt-1.5 text-4xl font-bold tabular-nums text-emerald-400">{avgCompletionPct}%</div>
+          <div className={`mt-2 h-2 w-full overflow-hidden rounded-full ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}>
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-500"
+              style={{ width: `${Math.min(100, avgCompletionPct)}%` }}
+            />
+          </div>
+        </div>
+
+        <div className={`rounded-2xl p-5 ${cardBg}`}>
+          <div className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live average</div>
+          <div className="mt-1.5 text-4xl font-bold tabular-nums">
             {lb.average_score !== null ? `${lb.average_score}%` : '—'}
           </div>
         </div>
+
         <div className={`rounded-2xl p-5 ${cardBg}`}>
-          <div className={`text-caption font-medium ${muted}`}>Peak score</div>
-          <div className="mt-1 text-4xl font-bold tabular-nums text-sky">
+          <div className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Peak score</div>
+          <div className="mt-1.5 text-4xl font-bold tabular-nums text-sky-400">
             {lb.peak_score !== null ? `${lb.peak_score}%` : '—'}
           </div>
         </div>
       </div>
 
-      <div className={`flex-1 rounded-2xl p-6 ${cardBg}`}>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-section">Live standings</h2>
-        </div>
-
-        <div className="space-y-3.5">
-          {topParticipants.map((p) => (
-            <div key={p.display_key} className="transition-all duration-200 ease-out">
-              <div className="mb-1 flex items-center justify-between text-lg font-semibold">
-                <span>
-                  <span className="mr-2 tabular-nums opacity-75">#{p.rank}</span>
-                  {p.full_name}
-                </span>
-                <span className="font-mono tabular-nums text-sky">{p.score_percentage}%</span>
-              </div>
-              <div className={`h-7 w-full overflow-hidden rounded-xl ${darkMode ? 'bg-white/10' : 'bg-slate-200'}`}>
-                <div
-                  className="h-full rounded-xl bg-sky transition-all duration-200 ease-out"
-                  style={{ width: `${Math.max(4, Math.min(100, p.score_percentage))}%` }}
-                />
-              </div>
-            </div>
-          ))}
-
+      {/* Vertical Standings Chart */}
+      <div className={`flex flex-1 flex-col justify-between rounded-3xl p-6 ${cardBg}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-section font-semibold">Live standings</h2>
           {unlabelledCount > 0 && (
-            <div className="pt-4">
-              <div className={`mb-2 text-caption font-medium ${muted}`}>
-                Other participants ({unlabelledCount})
-              </div>
-              <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
-                {Array.from({ length: unlabelledCount }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    aria-label="Participant progress bar"
-                    className={`h-5 rounded-lg ${darkMode ? 'bg-white/15' : 'bg-slate-300'}`}
-                  />
-                ))}
-              </div>
-            </div>
+            <span className={`rounded-full px-3 py-1 text-xs font-medium ${darkMode ? 'bg-white/10 text-sky-200' : 'bg-slate-100 text-slate-600'}`}>
+              +{unlabelledCount} other participant{unlabelledCount === 1 ? '' : 's'} active
+            </span>
           )}
         </div>
+
+        {topParticipants.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
+            <p className={`text-lg font-medium ${muted}`}>
+              Waiting for participants to answer questions…
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-1 items-end justify-center gap-4 overflow-x-auto px-2 pb-2 pt-6 sm:gap-6">
+            {topParticipants.map((p) => {
+              const barH = Math.max(10, Math.min(100, p.score_percentage));
+              const medalCls =
+                p.rank === 1
+                  ? 'from-amber-500 via-amber-400 to-yellow-300'
+                  : p.rank === 2
+                    ? 'from-slate-400 via-slate-300 to-slate-200'
+                    : p.rank === 3
+                      ? 'from-orange-500 via-amber-600 to-orange-400'
+                      : 'from-sky-600 via-sky-500 to-sky-400';
+
+              return (
+                <div
+                  key={p.display_key}
+                  className="flex h-72 w-24 shrink-0 flex-col items-center justify-end gap-2 sm:w-28"
+                >
+                  <div className="text-center">
+                    <span
+                      className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        p.rank === 1
+                          ? 'bg-amber-400 text-slate-950'
+                          : darkMode
+                            ? 'bg-white/15 text-white'
+                            : 'bg-slate-200 text-slate-800'
+                      }`}
+                    >
+                      #{p.rank}
+                    </span>
+                    <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-sky-400">
+                      {p.score_percentage}%
+                    </div>
+                  </div>
+
+                  <div className="flex w-14 flex-1 items-end sm:w-16">
+                    <div
+                      className={`w-full rounded-t-2xl bg-gradient-to-t shadow-lg transition-all duration-500 ease-out ${medalCls}`}
+                      style={{ height: `${barH}%` }}
+                    />
+                  </div>
+
+                  <div className="w-full truncate text-center text-sm font-semibold" title={p.full_name}>
+                    {p.full_name}
+                  </div>
+                </div>
+              );
+            })}
+
+            {unlabelledCount > 0 && (
+              <div className="flex h-72 shrink-0 flex-col items-center justify-end gap-2 pl-2">
+                <div className={`text-xs font-semibold ${muted}`}>+{unlabelledCount}</div>
+                <div className="flex flex-1 items-end gap-1.5">
+                  {Array.from({ length: Math.min(unlabelledCount, 5) }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      aria-label="Participant progress bar"
+                      className={`w-3 rounded-t-md ${darkMode ? 'bg-white/15' : 'bg-slate-300'}`}
+                      style={{ height: `${22 + ((idx * 13) % 35)}%` }}
+                    />
+                  ))}
+                </div>
+                <div className={`text-xs font-medium ${muted}`}>Others</div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-2">
+        <Logo variant={darkMode ? 'white' : 'navy'} />
+        <span className={`text-xs font-medium tracking-wide ${muted}`}>
+          Designed &amp; Developed by Power Plant - C&amp;I Team
+        </span>
       </div>
 
       <ConfirmDialog
         open={endOpen}
         onClose={() => setEndOpen(false)}
         onConfirm={handleEndExam}
-        title="End exam now"
-        description="Any remaining in-progress participants will be auto-submitted using their saved answers, and the summary screen will appear."
+        title="End exam for everyone"
+        description="Remaining in-progress attempts will be auto-submitted with their latest confirmed answers."
         confirmLabel="End exam"
         danger
         loading={ending}
