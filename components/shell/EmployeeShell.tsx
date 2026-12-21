@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Home, BookOpen, User } from 'lucide-react';
 import { OfflineBanner } from '@/components/ui/States';
+import { PwaSplash } from '@/components/ui/PwaSplash';
 
 const EMP_NAV = [
   { href: '/employee/dashboard', label: 'Home', Icon: Home },
@@ -23,13 +24,17 @@ export function EmployeeShell({
 
   return (
     <div className="flex min-h-screen flex-col bg-gradient-to-b from-slate-50 via-slate-50 to-slate-100/80 safe-pt">
+      <PwaSplash />
       <OfflineBanner />
       <main
         className={`mx-auto flex w-full max-w-[440px] flex-1 flex-col px-4 py-5 ${
           showBottomNav ? 'pb-28' : ''
         }`}
       >
-        {children}
+        <div className="flex flex-1 flex-col">{children}</div>
+        <footer className="mt-8 pt-4 text-center text-[11px] font-medium text-slate-400">
+          Designed &amp; Developed by Power Plant - C&amp;I Team
+        </footer>
       </main>
 
       {showBottomNav && (
