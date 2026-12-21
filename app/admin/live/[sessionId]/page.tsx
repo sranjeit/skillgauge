@@ -3,7 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Award, BarChart3, CheckCircle2, Sparkles, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
+import {
+  Award,
+  BarChart3,
+  CheckCircle2,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  Trophy,
+  Users,
+  Volume2,
+  VolumeX,
+  WifiOff,
+} from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { Logo } from '@/components/ui/Logo';
 import { ConfirmDialog } from '@/components/ui/Dialog';
@@ -19,10 +31,83 @@ export default function BigScreenPage() {
   const [endOpen, setEndOpen] = useState(false);
   const [ending, setEnding] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsIdle, setControlsIdle] = useState(false);
+  const [milestoneMsg, setMilestoneMsg] = useState<string | null>(null);
   const offsetMsRef = useRef(0);
   const warned5mRef = useRef(false);
   const warned1mRef = useRef(false);
   const soundOnRef = useRef(true);
+  const reachedMilestonesRef = useRef<Set<string>>(new Set());
+  const milestoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // #2: Track browser fullscreen state
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore if fullscreen is blocked by browser policy
+    }
+  }
+
+  // #5: Auto-hide top-right controls after 10s of mouse/touch inactivity
+  useEffect(() => {
+    const resetIdle = () => {
+      setControlsIdle(false);
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = setTimeout(() => setControlsIdle(true), 10000);
+    };
+    resetIdle();
+    window.addEventListener('mousemove', resetIdle);
+    window.addEventListener('pointerdown', resetIdle);
+    window.addEventListener('keydown', resetIdle);
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      window.removeEventListener('mousemove', resetIdle);
+      window.removeEventListener('pointerdown', resetIdle);
+      window.removeEventListener('keydown', resetIdle);
+    };
+  }, []);
+
+  // #3: Live milestone ticker (completion % & submission milestones)
+  useEffect(() => {
+    if (data?.mode !== 'live' || !data.leaderboard) return;
+    const lbNow = data.leaderboard;
+    const comp = Number(lbNow.avg_completion_pct ?? 0);
+    const sub = Number(lbNow.submitted_count ?? 0);
+    const total = Number(lbNow.approved_count ?? 0);
+
+    const triggerMilestone = (key: string, msg: string) => {
+      if (reachedMilestonesRef.current.has(key)) return;
+      reachedMilestonesRef.current.add(key);
+      setMilestoneMsg(msg);
+      if (milestoneTimerRef.current) clearTimeout(milestoneTimerRef.current);
+      milestoneTimerRef.current = setTimeout(() => setMilestoneMsg(null), 5500);
+    };
+
+    if (total > 0 && sub === total) {
+      triggerMilestone('sub_100', `All ${total} participants have submitted!`);
+    } else if (total >= 2 && sub >= Math.ceil(total / 2)) {
+      triggerMilestone('sub_50', `${sub} of ${total} participants have submitted!`);
+    } else if (comp >= 75) {
+      triggerMilestone('comp_75', '75% of exam questions completed across the room!');
+    } else if (comp >= 50) {
+      triggerMilestone('comp_50', 'Halfway there — 50% of questions completed!');
+    } else if (comp >= 25) {
+      triggerMilestone('comp_25', '25% of exam questions completed across the room!');
+    }
+  }, [data]);
 
   useEffect(() => {
     soundOnRef.current = soundOn;
@@ -160,7 +245,15 @@ export default function BigScreenPage() {
             </div>
             <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{s.session_name}</h1>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div
+            className={`flex flex-wrap gap-2 transition-opacity duration-300 ${
+              controlsIdle ? 'opacity-20 hover:opacity-100' : 'opacity-100'
+            }`}
+          >
+            <button type="button" onClick={toggleFullscreen} className={btnCls} aria-label="Toggle fullscreen">
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            </button>
             <Link href="/admin/reports" className={btnCls}>
               <BarChart3 className="h-4 w-4" aria-hidden="true" />
               View Reports
@@ -309,7 +402,20 @@ export default function BigScreenPage() {
           </div>
         </div>
 
-        {/* Footer */}
+        {/* #3: Live Milestone Ticker Pill */}
+      {milestoneMsg && (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-16 left-1/2 z-[60] -translate-x-1/2 animate-bounce"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-2xl ring-2 ring-white/40">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>{milestoneMsg}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
           <Logo variant={darkMode ? 'white' : 'navy'} />
           <span className={`text-xs font-medium tracking-wide ${muted}`}>
@@ -343,15 +449,25 @@ export default function BigScreenPage() {
   const unlabelledCount: number = lb.unlabelled_bar_count || 0;
   const avgCompletionPct: number = Number(lb.avg_completion_pct ?? 0);
   const submittedCount: number = Number(lb.submitted_count ?? 0);
+  const disconnectedCount: number = Number(lb.disconnected_count ?? 0);
 
   return (
     <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-6 lg:p-8 ${bg}`}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
             <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
+            {disconnectedCount > 0 && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/40"
+              >
+                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+                {disconnectedCount} disconnected
+              </span>
+            )}
           </div>
           <h1 className="text-3xl font-bold tracking-tight">{lb.session_name}</h1>
         </div>
@@ -365,8 +481,21 @@ export default function BigScreenPage() {
               {remainingSec !== null ? formatElapsed(remainingSec) : '--:--'}
             </div>
           </div>
-          <div className="flex flex-col gap-2">
+          <div
+            className={`flex flex-col gap-2 transition-opacity duration-300 ${
+              controlsIdle && !endOpen ? 'opacity-15 hover:opacity-100' : 'opacity-100'
+            }`}
+          >
             <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className={btnCls}
+                aria-label="Toggle fullscreen"
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                {isFullscreen ? 'Exit' : 'Full'}
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -378,7 +507,7 @@ export default function BigScreenPage() {
                 aria-label={soundOn ? 'Mute timer alerts' : 'Enable timer alerts'}
               >
                 {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                {soundOn ? 'Sound on' : 'Muted'}
+                {soundOn ? 'Sound' : 'Muted'}
               </button>
               <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
                 {darkMode ? 'Light' : 'Dark'}
@@ -388,7 +517,7 @@ export default function BigScreenPage() {
               <button
                 type="button"
                 onClick={() => setEndOpen(true)}
-                className="inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-body-desktop font-medium text-white hover:bg-red-700 transition-colors"
+                className="inline-flex flex-1 items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-body-desktop font-medium text-white hover:bg-red-700 transition-colors"
               >
                 End exam
               </button>
@@ -521,6 +650,19 @@ export default function BigScreenPage() {
           </div>
         )}
       </div>
+
+      {/* #3: Live Milestone Ticker Pill */}
+      {milestoneMsg && (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-16 left-1/2 z-[60] -translate-x-1/2 animate-bounce"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-2xl ring-2 ring-white/40">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>{milestoneMsg}</span>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-2">

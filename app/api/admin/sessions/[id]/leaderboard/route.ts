@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
+import { isParticipantDisconnected } from '@/lib/exam';
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   try {
@@ -69,11 +70,23 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       });
     }
 
-    // Live mode: enrich with average question completion % and submitted count
-    const { data: attempts } = await supabase
-      .from('exam_attempts')
-      .select('answered_count, status')
-      .eq('session_id', sessionId);
+    // Live mode: enrich with average question completion %, submitted count, and disconnected count
+    const [{ data: attempts }, { data: activeParts }] = await Promise.all([
+      supabase
+        .from('exam_attempts')
+        .select('answered_count, status')
+        .eq('session_id', sessionId),
+      supabase
+        .from('session_participants')
+        .select('status, last_seen_at')
+        .eq('session_id', sessionId)
+        .in('status', ['approved', 'in_progress']),
+    ]);
+
+    const nowMs = Date.now();
+    const disconnectedCount = (activeParts || []).filter((p) =>
+      isParticipantDisconnected(p.status, p.last_seen_at, nowMs),
+    ).length;
 
     const lb = leaderboard as any;
     const approvedCount = Number(lb.approved_count || 0);
@@ -92,6 +105,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
         ...lb,
         avg_completion_pct: avgCompletionPct,
         submitted_count: submittedCount,
+        disconnected_count: disconnectedCount,
       },
     });
   } catch (err: any) {
