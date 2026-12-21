@@ -220,7 +220,9 @@ export default function EmployeesPage() {
         decision === 'approve'
           ? reqItem.request_type === 'mobile_change'
             ? `Mobile number updated for ${reqItem.full_name}.`
-            : `One-time recovery code issued for ${reqItem.full_name}.`
+            : reqItem.request_type === 'cooldown_reset'
+              ? `Cooldown reset approved for ${reqItem.full_name}. They can now retake ${reqItem.exam_name || 'the exam'}.`
+              : `One-time recovery code issued for ${reqItem.full_name}.`
           : `Request rejected for ${reqItem.full_name}.`,
         'success',
       );
@@ -325,7 +327,9 @@ export default function EmployeesPage() {
                   <div className="text-xs text-slate-700">
                     {r.request_type === 'mobile_change'
                       ? `Mobile change: ${r.current_mobile} → ${r.requested_mobile}`
-                      : `PIN reset request (${r.current_mobile})`}
+                      : r.request_type === 'cooldown_reset'
+                        ? `Cooldown reset request — ${r.exam_name || 'Exam'} (${r.current_mobile})`
+                        : `PIN reset request (${r.current_mobile})`}
                   </div>
                 </div>
                 <div className="flex gap-2">

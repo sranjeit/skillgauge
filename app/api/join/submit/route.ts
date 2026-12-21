@@ -33,7 +33,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Too many attempts. Please wait and try again.' }, { status: 429 });
       }
 
-      let sessQuery = supabase.from('exam_sessions').select('id, status, join_expires_at').eq('status', 'ready');
+      let sessQuery = supabase
+        .from('exam_sessions')
+        .select('id, exam_id, status, join_expires_at, exams(name)')
+        .eq('status', 'ready');
       if (qrToken) sessQuery = sessQuery.eq('qr_token_hash', hmacSha256(qrToken));
       else sessQuery = sessQuery.eq('session_code_hash', hmacSha256(sessionCode));
       const { data: session } = await sessQuery.maybeSingle();
@@ -53,7 +56,22 @@ export async function POST(request: NextRequest) {
         p_ip_hmac: ipHmac,
       });
 
-      if (joinErr) return NextResponse.json({ error: joinErr.message }, { status: 400 });
+      if (joinErr) {
+        const match = joinErr.message.match(/Retake blocked by cooldown until\s+(.+)/i);
+        if (match) {
+          return NextResponse.json(
+            {
+              error: 'Retake is currently in cooldown.',
+              code: 'COOLDOWN_BLOCKED',
+              cooldownEndsAt: match[1].trim(),
+              examId: session.exam_id,
+              examName: (session as any).exams?.name || 'Exam',
+            },
+            { status: 400 },
+          );
+        }
+        return NextResponse.json({ error: joinErr.message }, { status: 400 });
+      }
       return NextResponse.json({ mode: 'joined', sessionId: session.id, participant: joined });
     }
 
@@ -66,7 +84,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Too many attempts. Please wait and try again.' }, { status: 429 });
     }
 
-    let sessQuery = supabase.from('exam_sessions').select('id, status, join_expires_at').eq('status', 'ready');
+    let sessQuery = supabase
+      .from('exam_sessions')
+      .select('id, exam_id, status, join_expires_at, exams(name)')
+      .eq('status', 'ready');
     if (qrToken) sessQuery = sessQuery.eq('qr_token_hash', hmacSha256(qrToken));
     else sessQuery = sessQuery.eq('session_code_hash', hmacSha256(sessionCode));
     const { data: session } = await sessQuery.maybeSingle();
@@ -235,7 +256,22 @@ export async function POST(request: NextRequest) {
       p_ip_hmac: ipHmac,
     });
 
-    if (joinErr) return NextResponse.json({ error: joinErr.message }, { status: 400 });
+    if (joinErr) {
+      const match = joinErr.message.match(/Retake blocked by cooldown until\s+(.+)/i);
+      if (match) {
+        return NextResponse.json(
+          {
+            error: 'Retake is currently in cooldown.',
+            code: 'COOLDOWN_BLOCKED',
+            cooldownEndsAt: match[1].trim(),
+            examId: session.exam_id,
+            examName: (session as any).exams?.name || 'Exam',
+          },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json({ error: joinErr.message }, { status: 400 });
+    }
 
     await createEmployeeSession((joined as any).employee_id);
     return NextResponse.json({ mode: 'joined', sessionId: session.id, participant: joined });

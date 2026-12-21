@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     let query = supabase
       .from('employee_account_requests')
       .select(
-        'id, employee_id, request_type, requested_mobile_number, status, note, review_note, created_at, reviewed_at, employees(employee_code, full_name, mobile_number, departments(name))',
+        'id, employee_id, request_type, requested_mobile_number, exam_id, status, note, review_note, created_at, reviewed_at, exams(name), employees(employee_code, full_name, mobile_number, departments(name))',
       )
       .order('created_at', { ascending: false })
       .limit(50);
@@ -41,6 +41,8 @@ export async function GET(request: NextRequest) {
           ? r.requested_mobile_number
           : maskMobile(r.requested_mobile_number)
         : null,
+      exam_id: r.exam_id || null,
+      exam_name: r.exams?.name || null,
       request_type: r.request_type,
       status: r.status,
       note: r.note,
@@ -71,7 +73,7 @@ export async function POST(request: NextRequest) {
     const supabase = createSupabaseServiceClient();
     const { data: reqRow } = await supabase
       .from('employee_account_requests')
-      .select('id, employee_id, request_type, status, employees(full_name, employee_code)')
+      .select('id, employee_id, exam_id, request_type, status, employees(full_name, employee_code)')
       .eq('id', requestId)
       .maybeSingle();
 
@@ -118,6 +120,34 @@ export async function POST(request: NextRequest) {
       });
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });
       return NextResponse.json({ ok: true, status: 'approved', result: data });
+    }
+
+    // Approve cooldown_reset: grant 7-day cooldown override via grant_override RPC
+    if (reqRow.request_type === 'cooldown_reset') {
+      if (!reqRow.exam_id) {
+        return NextResponse.json({ error: 'Exam ID missing on cooldown reset request.' }, { status: 400 });
+      }
+      const { data: ov, error: ovErr } = await supabase.rpc('grant_override', {
+        p_employee_id: reqRow.employee_id,
+        p_exam_id: reqRow.exam_id,
+        p_override_type: 'cooldown',
+        p_reason: note || 'Approved employee cooldown reset request',
+        p_admin_id: admin.id,
+        p_expires_days: 7,
+      });
+      if (ovErr) return NextResponse.json({ error: ovErr.message }, { status: 400 });
+
+      await supabase
+        .from('employee_account_requests')
+        .update({
+          status: 'approved',
+          reviewed_by: admin.id,
+          reviewed_at: new Date().toISOString(),
+          review_note: note || 'Cooldown reset approved',
+        })
+        .eq('id', requestId);
+
+      return NextResponse.json({ ok: true, status: 'approved', override: ov });
     }
 
     // Approve pin_reset: issue a hashed single-use 4-digit recovery code (expires in 24h) and revoke old sessions

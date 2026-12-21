@@ -51,7 +51,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       }
     }
 
-    const [{ data: participants }, { data: attempts }, { data: pendingRegs }] = await Promise.all([
+    const [{ data: participants }, { data: attempts }, { data: pendingRegs }, { data: pendingCooldowns }] = await Promise.all([
       supabase
         .from('session_participants')
         .select('id, employee_id, status, is_latecomer, join_source, joined_at, approved_at, rejected_at, rejection_reason, last_seen_at, employees(employee_code, full_name, mobile_number, departments(name))')
@@ -67,6 +67,13 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
         .eq('registered_session_id', sessionId)
         .eq('account_status', 'pending_approval')
         .order('registered_at', { ascending: false }),
+      supabase
+        .from('employee_account_requests')
+        .select('id, employee_id, exam_id, created_at, employees(employee_code, full_name, mobile_number, departments(name))')
+        .eq('request_type', 'cooldown_reset')
+        .eq('exam_id', session.exam_id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false }),
     ]);
 
     const attemptMap = new Map((attempts || []).map((a) => [a.participant_id, a]));
@@ -104,8 +111,22 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       registered_at: e.registered_at,
     }));
 
+    const pendingCooldownRequests = (pendingCooldowns || []).map((r: any) => ({
+      id: r.id,
+      employee_id: r.employee_id,
+      exam_id: r.exam_id,
+      employee_code: r.employees?.employee_code || null,
+      full_name: r.employees?.full_name || 'Unknown',
+      department_name: r.employees?.departments?.name || 'Unknown',
+      mobile_number: isSuperAdmin
+        ? r.employees?.mobile_number || ''
+        : maskMobile(r.employees?.mobile_number || ''),
+      created_at: r.created_at,
+    }));
+
     const counts = {
       pendingRegistrations: pendingRegistrations.length,
+      pendingCooldownRequests: pendingCooldownRequests.length,
       waiting: formatted.filter((p) => p.status === 'waiting').length,
       approved: formatted.filter((p) => p.status === 'approved').length,
       rejected: formatted.filter((p) => p.status === 'rejected').length,
@@ -117,6 +138,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       joinDisplay,
       participants: formatted,
       pendingRegistrations,
+      pendingCooldownRequests,
       counts,
     });
   } catch (err: any) {
@@ -167,6 +189,51 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         if (!error) approvedCount += 1;
       }
       return NextResponse.json({ result: { approved_count: approvedCount } });
+    }
+
+    if (body.action === 'approve_cooldown_request') {
+      const { data: reqRow } = await supabase
+        .from('employee_account_requests')
+        .select('id, employee_id, exam_id, status')
+        .eq('id', body.requestId)
+        .eq('request_type', 'cooldown_reset')
+        .maybeSingle();
+      if (!reqRow || reqRow.status !== 'pending' || !reqRow.exam_id) {
+        return NextResponse.json({ error: 'Cooldown request not found or already processed.' }, { status: 400 });
+      }
+      const { data: ov, error: ovErr } = await supabase.rpc('grant_override', {
+        p_employee_id: reqRow.employee_id,
+        p_exam_id: reqRow.exam_id,
+        p_override_type: 'cooldown',
+        p_reason: 'Approved live from session screen',
+        p_admin_id: admin.id,
+        p_expires_days: 7,
+      });
+      if (ovErr) return NextResponse.json({ error: ovErr.message }, { status: 400 });
+      await supabase
+        .from('employee_account_requests')
+        .update({
+          status: 'approved',
+          reviewed_by: admin.id,
+          reviewed_at: new Date().toISOString(),
+          review_note: 'Approved live from session screen',
+        })
+        .eq('id', reqRow.id);
+      return NextResponse.json({ result: ov });
+    }
+
+    if (body.action === 'reject_cooldown_request') {
+      await supabase
+        .from('employee_account_requests')
+        .update({
+          status: 'rejected',
+          reviewed_by: admin.id,
+          reviewed_at: new Date().toISOString(),
+          review_note: typeof body.reason === 'string' ? body.reason.trim() || null : null,
+        })
+        .eq('id', body.requestId)
+        .eq('request_type', 'cooldown_reset');
+      return NextResponse.json({ result: { rejected: true } });
     }
 
     if (body.action === 'approve') {

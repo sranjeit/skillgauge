@@ -185,6 +185,7 @@ export default function SessionReadyPage() {
   const joinDisplay = data.joinDisplay;
   const participants: any[] = data.participants || [];
   const pendingRegistrations: any[] = data.pendingRegistrations || [];
+  const pendingCooldownRequests: any[] = data.pendingCooldownRequests || [];
   const filteredParticipants = participants.filter((p) => p.status === tab);
 
   if (fullScreenQr && joinDisplay) {
@@ -411,6 +412,66 @@ export default function SessionReadyPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </Card>
+      )}
+
+      {/* Live Cooldown Reset Requests for this exam */}
+      {pendingCooldownRequests.length > 0 && (
+        <Card className="border-sky-200 bg-sky-50/60 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-sky-500" aria-hidden="true" />
+              <h2 className="text-section text-sky-950">
+                Cooldown reset requests ({pendingCooldownRequests.length})
+              </h2>
+            </div>
+            <span className="text-caption text-sky-900">
+              Approving lets the employee join this session immediately.
+            </span>
+          </div>
+          <div className="divide-y divide-sky-200/80 rounded-xl bg-white ring-1 ring-sky-200/80">
+            {pendingCooldownRequests.map((cr) => (
+              <div key={cr.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-navy">{cr.employee_code || '—'}</span>
+                    <span className="font-medium text-slate-900">{cr.full_name}</span>
+                    <span className="text-xs text-slate-500">({cr.department_name})</span>
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {cr.mobile_number} · Requested {formatDateTimeIST(cr.created_at)}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      postAction(
+                        { action: 'approve_cooldown_request', requestId: cr.id },
+                        `Cooldown reset approved for ${cr.full_name}.`,
+                      )
+                    }
+                  >
+                    Approve reset
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      postAction(
+                        { action: 'reject_cooldown_request', requestId: cr.id },
+                        `Cooldown reset rejected for ${cr.full_name}.`,
+                      )
+                    }
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         </Card>
       )}

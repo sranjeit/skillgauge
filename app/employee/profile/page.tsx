@@ -302,7 +302,9 @@ export default function EmployeeProfilePage() {
                       <div className="font-semibold text-slate-800">
                         {r.request_type === 'mobile_change'
                           ? `Mobile change → ${r.requested_mobile_masked || ''}`
-                          : 'PIN reset request'}
+                          : r.request_type === 'cooldown_reset'
+                            ? 'Cooldown reset request'
+                            : 'PIN reset request'}
                       </div>
                       <div className="text-slate-500">{formatDateIST(r.created_at)}</div>
                     </div>
