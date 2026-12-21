@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -49,6 +49,37 @@ export function AdminShell({
   const pathname = usePathname();
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [navCounts, setNavCounts] = useState<{ employeesPending: number; liveSessionsActive: number }>({
+    employeesPending: 0,
+    liveSessionsActive: 0,
+  });
+
+  const loadNavCounts = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/nav-counts');
+      if (res.ok) {
+        const json = await res.json();
+        setNavCounts({
+          employeesPending: Number(json.employeesPending || 0),
+          liveSessionsActive: Number(json.liveSessionsActive || 0),
+        });
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (pathname.startsWith('/admin/live/')) return;
+    loadNavCounts();
+    const timer = setInterval(loadNavCounts, 15000);
+    const onRefresh = () => loadNavCounts();
+    window.addEventListener('sg-nav-counts-refresh', onRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('sg-nav-counts-refresh', onRefresh);
+    };
+  }, [pathname, loadNavCounts]);
 
   // Full-screen projector routes render without sidebar or top bar
   if (pathname.startsWith('/admin/live/')) {
@@ -68,17 +99,37 @@ export function AdminShell({
     <nav aria-label="Admin navigation" className="space-y-1">
       {NAV.map(({ href, label, Icon, exact }) => {
         const active = exact ? pathname === href : pathname.startsWith(href);
+        const badgeCount =
+          href === '/admin/employees'
+            ? navCounts.employeesPending
+            : href === '/admin/sessions'
+              ? navCounts.liveSessionsActive
+              : 0;
+        const badgeCls =
+          href === '/admin/employees'
+            ? 'bg-amber-400 text-slate-950'
+            : 'bg-emerald-400 text-slate-950';
         return (
           <Link
             key={href}
             href={href}
             onClick={() => setDrawerOpen(false)}
-            className={`flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
+            className={`flex min-h-[40px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
               active ? 'bg-navy-light text-white' : 'text-slate-200 hover:bg-navy-dark hover:text-white'
             }`}
           >
-            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{label}</span>
+            <span className="flex items-center gap-3 min-w-0">
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </span>
+            {badgeCount > 0 && (
+              <span
+                className={`inline-flex min-w-[20px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${badgeCls}`}
+                aria-label={`${badgeCount} pending`}
+              >
+                {badgeCount}
+              </span>
+            )}
           </Link>
         );
       })}

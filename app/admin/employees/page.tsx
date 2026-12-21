@@ -194,6 +194,7 @@ export default function EmployeesPage() {
         'success',
       );
       await loadEmployees();
+      window.dispatchEvent(new Event('sg-nav-counts-refresh'));
     } catch (e: any) {
       toast(e.message || 'Could not process review.', 'error');
     } finally {
@@ -224,6 +225,7 @@ export default function EmployeesPage() {
         'success',
       );
       await Promise.all([loadAccountRequests(), loadEmployees()]);
+      window.dispatchEvent(new Event('sg-nav-counts-refresh'));
     } catch (e: any) {
       toast(e.message || 'Could not process request.', 'error');
     } finally {
@@ -294,44 +296,7 @@ export default function EmployeesPage() {
             Register and manage everyone who can join an exam.
           </p>
         </div>
-        {accountRequests.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-amber-950">
-              Pending account requests ({accountRequests.length})
-            </h2>
-            <span className="text-xs text-amber-800">Verify identity before approving</span>
-          </div>
-          <div className="divide-y divide-amber-200/70">
-            {accountRequests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-navy">{r.employee_code || '—'}</span>
-                    <span className="font-medium text-slate-900">{r.full_name}</span>
-                    <span className="text-xs text-slate-500">({r.department_name})</span>
-                  </div>
-                  <div className="text-xs text-slate-700">
-                    {r.request_type === 'mobile_change'
-                      ? `Mobile change: ${r.current_mobile} → ${r.requested_mobile}`
-                      : `PIN reset request (${r.current_mobile})`}
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" disabled={saving} onClick={() => handleAccountRequest(r, 'approve')}>
-                    Approve
-                  </Button>
-                  <Button variant="secondary" size="sm" disabled={saving} onClick={() => handleAccountRequest(r, 'reject')}>
-                    Reject
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={handleExport}>Export</Button>
           <Link href="/admin/employees/import">
             <Button variant="secondary">Import from Excel</Button>
