@@ -238,6 +238,13 @@ export default function ExamPage() {
     return () => clearInterval(hb);
   }, [loadState]);
 
+  // Faster 3s poll while waiting for approval or exam start
+  useEffect(() => {
+    if (state?.phase !== 'waiting' && state?.phase !== 'rules') return;
+    const t = setInterval(() => loadState(undefined, true), 3000);
+    return () => clearInterval(t);
+  }, [state?.phase, loadState]);
+
   // Online / Offline listeners + automatic reconnect sync
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -557,16 +564,60 @@ export default function ExamPage() {
     );
   }
 
+  if (state.phase === 'waiting' || state.phase === 'rules') {
+    const isApproved = state.phase === 'rules';
+    return (
+      <EmployeeShell showBottomNav>
+        <div className="my-auto space-y-5 py-4">
+          <div className="text-center space-y-2">
+            <Pill status={isApproved ? 'approved' : 'waiting'} label={isApproved ? 'Approved · Ready' : 'Waiting for approval'} />
+            <h1 className="text-2xl font-bold text-slate-900">{state.examName}</h1>
+            <p className="text-sm text-slate-500">
+              {isApproved
+                ? 'You are approved! Keep this screen open — your exam will begin automatically when the Coordinator starts.'
+                : 'Your examination participation is awaiting approval. Please wait.'}
+            </p>
+          </div>
+          {isApproved ? (
+            <Card className="rounded-2xl p-5">
+              <h2 className="mb-3 text-sm font-semibold text-slate-900">Before you start</h2>
+              <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-700">
+                <li>Keep your phone on silent.</li>
+                <li>Answer on your own without looking at other screens.</li>
+                <li>Your answers save automatically and sync if your network drops.</li>
+                <li>The timer starts automatically when the Coordinator begins the exam.</li>
+              </ol>
+            </Card>
+          ) : (
+            <Card className="flex items-center gap-3 rounded-2xl bg-amber-50/70 p-4 text-sm text-amber-950 ring-1 ring-amber-200">
+              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-amber-600" aria-hidden="true" />
+              <span>This screen refreshes automatically as soon as you are approved.</span>
+            </Card>
+          )}
+          <Link href="/employee/exams" className="block">
+            <Button variant="secondary" fullWidth>Back to Exams</Button>
+          </Link>
+        </div>
+      </EmployeeShell>
+    );
+  }
+
   if (state.phase !== 'question') {
     return (
-      <EmployeeShell>
+      <EmployeeShell showBottomNav>
         <div className="py-10 text-center space-y-4">
-          <Card className="space-y-3">
-            <p className="text-body-desktop text-slate-600">
-              Session status: <span className="font-semibold text-slate-900">{state.phase}</span>
+          <Card className="space-y-3 rounded-2xl p-6">
+            <Pill status={state.phase === 'rejected' ? 'rejected' : 'cancelled'} />
+            <h1 className="text-lg font-semibold text-slate-900">{state.examName || 'Examination'}</h1>
+            <p className="text-sm text-slate-600">
+              {state.phase === 'rejected'
+                ? `You were not approved for this session${state.rejectionReason ? `: ${state.rejectionReason}` : '.'}`
+                : state.phase === 'cancelled'
+                  ? 'This examination session was cancelled.'
+                  : 'You are not included in this active session.'}
             </p>
-            <Link href="/join" className="block">
-              <Button variant="secondary" fullWidth>Back to join</Button>
+            <Link href="/employee/exams" className="block pt-2">
+              <Button variant="secondary" fullWidth>Back to Exams</Button>
             </Link>
           </Card>
         </div>

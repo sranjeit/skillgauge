@@ -845,15 +845,17 @@ function JoinFlow() {
         )}
       </Card>
 
-      <p className="text-center text-sm text-slate-600">
-        Already have an account?{' '}
-        <Link
-          href={`/employee/login?next=${encodeURIComponent(returnJoinUrl)}`}
-          className="font-medium text-navy underline"
-        >
-          Sign in
-        </Link>
-      </p>
+      {step !== 'authenticated' && (
+        <p className="text-center text-sm text-slate-600">
+          Already have an account?{' '}
+          <Link
+            href={`/employee/login?next=${encodeURIComponent(returnJoinUrl)}`}
+            className="font-medium text-navy underline"
+          >
+            Sign in
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
