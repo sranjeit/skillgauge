@@ -115,7 +115,7 @@ export default function BigScreenPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/sessions/${sessionId}/leaderboard`);
+      const res = await fetch(`/api/admin/sessions/${sessionId}/leaderboard`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok) {
         setError(json.error || 'Could not load live screen.');
@@ -157,6 +157,7 @@ export default function BigScreenPage() {
   useEffect(() => {
     if (data?.mode !== 'live' || !data.leaderboard?.ends_at) return;
     const endMs = new Date(data.leaderboard.ends_at).getTime();
+    let expiredTriggered = false;
     const tick = () => {
       const rem = Math.max(0, Math.ceil((endMs - (Date.now() + offsetMsRef.current)) / 1000));
       setRemainingSec(rem);
@@ -168,11 +169,27 @@ export default function BigScreenPage() {
         warned1mRef.current = true;
         if (soundOnRef.current) playTimerAlert('danger');
       }
+      if (rem <= 0) {
+        setEndOpen(false);
+        if (!expiredTriggered) {
+          expiredTriggered = true;
+          loadData();
+        }
+      }
     };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [data]);
+  }, [data, loadData]);
+
+  // Once timer hits 00:00 in live mode, poll rapidly until summary mode is ready
+  useEffect(() => {
+    if (data?.mode !== 'live' || remainingSec !== 0) return;
+    const t = setInterval(() => {
+      loadData();
+    }, 1500);
+    return () => clearInterval(t);
+  }, [data?.mode, remainingSec, loadData]);
 
   async function handleEndExam() {
     setEnding(true);
@@ -220,7 +237,7 @@ export default function BigScreenPage() {
   if (data.mode === 'summary') {
     const s = data.summary;
     const holders = (s.all_time_best?.holders || []).join(', ');
-    const distribution: { label: string; count: number }[] = s.distribution || [];
+    const distribution: { label: string; count: number; is_not_participated?: boolean }[] = s.distribution || [];
     const maxBucket = Math.max(1, ...distribution.map((b) => b.count));
 
     return (
@@ -305,6 +322,11 @@ export default function BigScreenPage() {
                       <div className="text-6xl font-extrabold tabular-nums tracking-tight lg:text-7xl">
                         {t.score_percentage}%
                       </div>
+                      {t.time_taken_seconds !== null && t.time_taken_seconds !== undefined && (
+                        <div className={`text-sm font-medium tabular-nums ${muted}`}>
+                          Time taken: {formatElapsed(Number(t.time_taken_seconds))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -369,15 +391,22 @@ export default function BigScreenPage() {
                 <span className={`text-xs ${muted}`}>Number of participants per band</span>
               </div>
 
-              <div className="mt-6 grid h-48 grid-cols-4 items-end gap-6 px-4">
-                {distribution.map((bucket, idx) => {
+              <div
+                className={`mt-6 grid h-48 items-end gap-4 px-2 sm:gap-6 sm:px-4 ${
+                  distribution.length >= 5 ? 'grid-cols-5' : 'grid-cols-4'
+                }`}
+              >
+                {distribution.map((bucket) => {
                   const pctH = bucket.count === 0 ? 6 : Math.max(16, Math.round((bucket.count / maxBucket) * 100));
-                  const barColors = [
-                    'from-rose-500 to-rose-400',
-                    'from-amber-500 to-amber-400',
-                    'from-sky-500 to-sky-400',
-                    'from-emerald-500 to-emerald-400',
-                  ];
+                  const barColor = bucket.is_not_participated
+                    ? 'from-slate-500 to-slate-400'
+                    : bucket.label === '<40%'
+                      ? 'from-rose-500 to-rose-400'
+                      : bucket.label === '40–59%'
+                        ? 'from-amber-500 to-amber-400'
+                        : bucket.label === '60–79%'
+                          ? 'from-sky-500 to-sky-400'
+                          : 'from-emerald-500 to-emerald-400';
                   return (
                     <div key={bucket.label} className="flex h-full flex-col items-center justify-end gap-2">
                       <span className="text-lg font-bold tabular-nums">{bucket.count}</span>
@@ -388,12 +417,12 @@ export default function BigScreenPage() {
                               ? darkMode
                                 ? 'bg-white/10'
                                 : 'bg-slate-200'
-                              : barColors[idx]
+                              : barColor
                           }`}
                           style={{ height: `${pctH}%` }}
                         />
                       </div>
-                      <span className={`text-xs font-semibold ${muted}`}>{bucket.label}</span>
+                      <span className={`text-center text-xs font-semibold ${muted}`}>{bucket.label}</span>
                     </div>
                   );
                 })}
@@ -444,8 +473,13 @@ export default function BigScreenPage() {
           ? 'text-emerald-400'
           : 'text-emerald-600';
 
-  const topParticipants: { rank: number; display_key: string; full_name: string; score_percentage: number }[] =
-    lb.top_participants || [];
+  const topParticipants: {
+    rank: number;
+    display_key: string;
+    full_name: string;
+    score_percentage: number;
+    time_taken_seconds?: number;
+  }[] = lb.top_participants || [];
   const unlabelledCount: number = lb.unlabelled_bar_count || 0;
   const avgCompletionPct: number = Number(lb.avg_completion_pct ?? 0);
   const submittedCount: number = Number(lb.submitted_count ?? 0);
@@ -568,7 +602,10 @@ export default function BigScreenPage() {
       {/* Vertical Standings Chart */}
       <div className={`flex flex-1 flex-col justify-between rounded-3xl p-6 ${cardBg}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-section font-semibold">Live standings</h2>
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h2 className="text-section font-semibold">Live standings</h2>
+            <span className={`text-xs font-medium ${muted}`}>Top 50% (max 10)</span>
+          </div>
           {unlabelledCount > 0 && (
             <span className={`rounded-full px-3 py-1 text-xs font-medium ${darkMode ? 'bg-white/10 text-sky-200' : 'bg-slate-100 text-slate-600'}`}>
               +{unlabelledCount} other participant{unlabelledCount === 1 ? '' : 's'} active
@@ -583,7 +620,11 @@ export default function BigScreenPage() {
             </p>
           </div>
         ) : (
-          <div className="flex flex-1 items-end justify-center gap-4 overflow-x-auto px-2 pb-2 pt-6 sm:gap-6">
+          <div
+            className={`flex flex-1 items-end justify-center overflow-x-auto px-2 pb-2 pt-6 ${
+              topParticipants.length > 6 ? 'gap-3 sm:gap-4' : 'gap-4 sm:gap-6'
+            }`}
+          >
             {topParticipants.map((p) => {
               const barH = Math.max(10, Math.min(100, p.score_percentage));
               const medalCls =
@@ -598,7 +639,9 @@ export default function BigScreenPage() {
               return (
                 <div
                   key={p.display_key}
-                  className="flex h-72 w-24 shrink-0 flex-col items-center justify-end gap-2 sm:w-28"
+                  className={`flex h-72 shrink-0 flex-col items-center justify-end gap-2 ${
+                    topParticipants.length > 6 ? 'w-20 sm:w-24' : 'w-24 sm:w-28'
+                  }`}
                 >
                   <div className="text-center">
                     <span

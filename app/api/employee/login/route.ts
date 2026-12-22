@@ -94,7 +94,24 @@ export async function POST(request: NextRequest) {
     }
 
     await createEmployeeSession(emp.id);
-    return NextResponse.json({ ok: true });
+
+    // Check if the employee has an active in-progress exam session so they can resume immediately
+    const { data: activeParts } = await supabase
+      .from('session_participants')
+      .select('session_id, status, exam_sessions(status)')
+      .eq('employee_id', emp.id)
+      .in('status', ['approved', 'in_progress'])
+      .order('updated_at', { ascending: false })
+      .limit(5);
+
+    const activeInProgress = (activeParts || []).find(
+      (p: any) => p.exam_sessions?.status === 'in_progress',
+    );
+
+    return NextResponse.json({
+      ok: true,
+      activeSessionId: activeInProgress?.session_id || null,
+    });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }

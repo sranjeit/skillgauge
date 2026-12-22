@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent, Suspense } from 'react';
+import { useEffect, useState, type FormEvent, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
@@ -8,6 +8,7 @@ import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { GaugeIcon } from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/States';
+import { DEFAULT_INITIATIVE_SUBTITLE, DEFAULT_INITIATIVE_TITLE } from '@/lib/branding';
 
 function AdminLoginForm() {
   const router = useRouter();
@@ -181,6 +182,27 @@ function AdminLoginForm() {
 }
 
 export default function AdminLoginPage() {
+  const [initiativeTitle, setInitiativeTitle] = useState(DEFAULT_INITIATIVE_TITLE);
+  const [initiativeSubtitle, setInitiativeSubtitle] = useState(DEFAULT_INITIATIVE_SUBTITLE);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/branding', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (typeof data.initiativeTitle === 'string') setInitiativeTitle(data.initiativeTitle);
+        if (typeof data.initiativeSubtitle === 'string') setInitiativeSubtitle(data.initiativeSubtitle);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const hasAttribution = Boolean(initiativeTitle.trim() || initiativeSubtitle.trim());
+  const mobileAttribution = [initiativeTitle.trim(), initiativeSubtitle.trim()].filter(Boolean).join(' — ');
+
   return (
     <main className="grid min-h-screen w-full bg-white lg:grid-cols-12">
       {/* Left Brand & Visual Canvas — full-height, minimalist, architectural */}
@@ -266,14 +288,20 @@ export default function AdminLoginPage() {
             </span>
           </div>
 
-          <div className="max-w-[320px] border-r-2 border-sky-400/60 pr-3.5 text-right">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sky-300/90">
-              An initiative by Zonal Head
-            </p>
-            <p className="mt-0.5 text-xs font-medium leading-snug text-slate-200">
-              Power Plant, Central Utility, CPT &amp; Environment
-            </p>
-          </div>
+          {hasAttribution && (
+            <div className="max-w-[320px] border-r-2 border-sky-400/60 pr-3.5 text-right">
+              {initiativeTitle.trim() && (
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sky-300/90">
+                  {initiativeTitle.trim()}
+                </p>
+              )}
+              {initiativeSubtitle.trim() && (
+                <p className="mt-0.5 text-xs font-medium leading-snug text-slate-200">
+                  {initiativeSubtitle.trim()}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Center Minimalist Statement */}
@@ -356,9 +384,11 @@ export default function AdminLoginPage() {
 
         {/* Bottom Row: Mobile credit / desktop spacer */}
         <div className="space-y-1 text-center lg:hidden">
-          <p className="text-xs font-medium leading-relaxed text-slate-600">
-            An initiative by Zonal Head &mdash; Power Plant, Central Utility, CPT &amp; Environment
-          </p>
+          {mobileAttribution && (
+            <p className="text-xs font-medium leading-relaxed text-slate-600">
+              {mobileAttribution}
+            </p>
+          )}
           <p className="text-[11px] text-slate-400">
             Developed by Power Plant - C&amp;I Team
           </p>

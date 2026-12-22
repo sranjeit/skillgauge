@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getEmployeeFromCookie } from '@/lib/security';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const emp = await getEmployeeFromCookie();
@@ -34,10 +36,9 @@ export async function GET() {
         .limit(5),
     ]);
 
-    const activeRow = (activeParts || []).find((p: any) => {
-      const st = p.exam_sessions?.status;
-      return st === 'in_progress' || st === 'ready';
-    }) as any;
+    const activeRow =
+      ((activeParts || []).find((p: any) => p.exam_sessions?.status === 'in_progress') ||
+        (activeParts || []).find((p: any) => p.exam_sessions?.status === 'ready')) as any;
 
     const activeExam = activeRow
       ? {

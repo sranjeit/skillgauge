@@ -88,11 +88,13 @@ export default function ExamPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
 
   const offsetMsRef = useRef(0);
   const currentOrderRef = useRef<number | null>(null);
   const attemptIdRef = useRef<string | null>(null);
   const hasStateRef = useRef(false);
+  const phaseRef = useRef<string | null>(null);
   const loadSeqRef = useRef(0);
   const flushingRef = useRef(false);
   const versionCounterRef = useRef<number>(Date.now());
@@ -176,7 +178,7 @@ export default function ExamPage() {
         }
         const qNum = targetQ ?? currentOrderRef.current;
         const qs = qNum ? `&q=${qNum}` : '';
-        const res = await fetch(`/api/exam/state?sessionId=${sessionId}${qs}`);
+        const res = await fetch(`/api/exam/state?sessionId=${sessionId}${qs}`, { cache: 'no-store' });
         const data = await res.json();
 
         // Ignore stale responses if a newer navigation/load started while this request was in flight
@@ -191,8 +193,14 @@ export default function ExamPage() {
         if (data.serverNow) {
           offsetMsRef.current = new Date(data.serverNow).getTime() - Date.now();
         }
+        const prevPhase = phaseRef.current;
+        phaseRef.current = data.phase || null;
         hasStateRef.current = true;
         setState(data);
+        if (data.phase !== 'question') {
+          setTimedOut(false);
+          setConfirmOpen(false);
+        }
         if (data.phase === 'question') {
           attemptIdRef.current = data.attemptId;
           currentOrderRef.current = data.questionNumber;
@@ -208,7 +216,7 @@ export default function ExamPage() {
           const pendingForCurrent = q[data.question.attemptQuestionId];
           setPendingCount(Object.keys(q).length);
 
-          if (!preserveSelection) {
+          if (!preserveSelection || prevPhase !== 'question') {
             if (pendingForCurrent) {
               setSelected(pendingForCurrent.selectedOption);
               setMarked(Boolean(pendingForCurrent.isMarkedForReview));
@@ -300,18 +308,33 @@ export default function ExamPage() {
   useEffect(() => {
     if (!state?.endsAt || state.phase !== 'question') return;
     const endMs = new Date(state.endsAt).getTime();
+    let expiredTriggered = false;
     const tick = () => {
       const nowServer = Date.now() + offsetMsRef.current;
       const rem = Math.max(0, Math.ceil((endMs - nowServer) / 1000));
       setRemainingSec(rem);
       if (rem <= 0) {
-        loadState();
+        setConfirmOpen(false);
+        setTimedOut(true);
+        if (!expiredTriggered) {
+          expiredTriggered = true;
+          loadState();
+        }
       }
     };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [state?.endsAt, state?.phase, loadState]);
+
+  // Once timed out, poll rapidly until server auto-submit finalizes the result screen
+  useEffect(() => {
+    if (!timedOut || state?.phase !== 'question') return;
+    const t = setInterval(() => {
+      loadState();
+    }, 1500);
+    return () => clearInterval(t);
+  }, [timedOut, state?.phase, loadState]);
 
   const persistMutation = useCallback(
     async (mutation: Omit<PendingMutation, 'clientVersion' | 'requestId'>): Promise<boolean> => {
@@ -342,6 +365,13 @@ export default function ExamPage() {
         });
         const data = await res.json();
         if (!res.ok) {
+          const msg = String(data.error || '');
+          if (msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('no longer in progress')) {
+            setConfirmOpen(false);
+            setTimedOut(true);
+            loadState();
+            return false;
+          }
           setSaveStatus('sync_failed');
           setError(data.error || 'Could not save your answer.');
           return false;
@@ -365,7 +395,7 @@ export default function ExamPage() {
         return false;
       }
     },
-    [syncPendingCount],
+    [syncPendingCount, loadState],
   );
 
   // Auto-save immediately on option selection
@@ -478,7 +508,16 @@ export default function ExamPage() {
         body: JSON.stringify({ attemptId: state.attemptId }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not submit your exam.');
+      if (!res.ok) {
+        const msg = String(data.error || '');
+        if (msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('no longer in progress')) {
+          setConfirmOpen(false);
+          setTimedOut(true);
+          await loadState();
+          return;
+        }
+        throw new Error(data.error || 'Could not submit your exam.');
+      }
       setConfirmOpen(false);
       await loadState();
     } catch (e: any) {
@@ -594,9 +633,43 @@ export default function ExamPage() {
               <span>This screen refreshes automatically as soon as you are approved.</span>
             </Card>
           )}
-          <Link href="/employee/exams" className="block">
-            <Button variant="secondary" fullWidth>Back to Exams</Button>
-          </Link>
+          <div className="space-y-2">
+            <Button variant="secondary" fullWidth onClick={() => loadState()}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Refresh status
+            </Button>
+            <Link href="/employee/exams" className="block">
+              <Button variant="ghost" fullWidth>Back to Exams</Button>
+            </Link>
+          </div>
+        </div>
+      </EmployeeShell>
+    );
+  }
+
+  if (state.phase === 'question' && timedOut) {
+    return (
+      <EmployeeShell>
+        <div className="my-auto py-10">
+          <Card className="space-y-4 rounded-2xl p-6 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+              <Clock className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-xl font-semibold text-slate-900">Time is up</h1>
+              <p className="text-sm text-slate-600">
+                Your examination has ended and your saved answers are being submitted automatically.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 text-xs font-medium text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-navy" aria-hidden="true" />
+              <span>Loading your result…</span>
+            </div>
+            <Button variant="secondary" fullWidth onClick={() => loadState()}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Check result now
+            </Button>
+          </Card>
         </div>
       </EmployeeShell>
     );

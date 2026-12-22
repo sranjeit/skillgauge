@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getEmployeeFromCookie } from '@/lib/security';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: NextRequest) {
   try {
     const emp = await getEmployeeFromCookie();
@@ -26,16 +28,19 @@ export async function GET(request: NextRequest) {
       .eq('id', part.id);
 
     const sess = (part as any).exam_sessions;
-    return NextResponse.json({
-      employeeName: emp.full_name,
-      departmentName: emp.department_name,
-      sessionId: sess?.id,
-      sessionName: sess?.name,
-      examName: sess?.exams?.name || 'Exam',
-      sessionStatus: sess?.status,
-      participantStatus: part.status,
-      rejectionReason: part.rejection_reason,
-    });
+    return NextResponse.json(
+      {
+        employeeName: emp.full_name,
+        departmentName: emp.department_name,
+        sessionId: sess?.id,
+        sessionName: sess?.name,
+        examName: sess?.exams?.name || 'Exam',
+        sessionStatus: sess?.status,
+        participantStatus: part.status,
+        rejectionReason: part.rejection_reason,
+      },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } },
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }

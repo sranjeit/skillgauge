@@ -37,7 +37,7 @@ export default function SessionMonitoringPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/sessions/${sessionId}`);
+      const res = await fetch(`/api/admin/sessions/${sessionId}`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Could not load monitoring data.');
       setData(json);
@@ -58,6 +58,7 @@ export default function SessionMonitoringPage() {
   useEffect(() => {
     if (!data?.session?.ends_at || data.session.status !== 'in_progress') return;
     const endMs = new Date(data.session.ends_at).getTime();
+    let expiredTriggered = false;
     const tick = () => {
       const rem = Math.max(0, Math.ceil((endMs - Date.now()) / 1000));
       setRemainingSec(rem);
@@ -69,11 +70,16 @@ export default function SessionMonitoringPage() {
         warned1mRef.current = true;
         if (soundOnRef.current) playTimerAlert('danger');
       }
+      if (rem <= 0 && !expiredTriggered) {
+        expiredTriggered = true;
+        setCloseOpen(false);
+        load();
+      }
     };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [data?.session?.ends_at, data?.session?.status]);
+  }, [data?.session?.ends_at, data?.session?.status, load]);
 
   async function closeSession() {
     setBusy(true);

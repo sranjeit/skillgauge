@@ -3,6 +3,10 @@ import { getEmployeeFromCookie } from '@/lib/security';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { mapShuffledOptions, type OptionLetter } from '@/lib/exam';
 
+export const dynamic = 'force-dynamic';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
+
 export async function GET(request: NextRequest) {
   try {
     const emp = await getEmployeeFromCookie();
@@ -47,13 +51,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ phase: 'cancelled', examName });
     }
     if (session?.status === 'ready') {
-      return NextResponse.json({
-        phase: part.status === 'approved' ? 'rules' : 'waiting',
-        examName,
-        employeeName: emp.full_name,
-        departmentName: emp.department_name,
-        serverNow,
-      });
+      return NextResponse.json(
+        {
+          phase: part.status === 'approved' ? 'rules' : 'waiting',
+          examName,
+          employeeName: emp.full_name,
+          departmentName: emp.department_name,
+          serverNow,
+        },
+        { headers: NO_STORE_HEADERS },
+      );
     }
 
     const { data: attempt } = await supabase
@@ -91,22 +98,25 @@ export async function GET(request: NextRequest) {
           .maybeSingle(),
       ]);
 
-      return NextResponse.json({
-        phase: 'result',
-        examName,
-        result: {
-          status: attempt.status,
-          scorePercentage: attempt.score_percentage,
-          scoreCorrect: attempt.score_correct,
-          scoreWrong: attempt.score_wrong,
-          scoreUnanswered: attempt.score_unanswered,
-          isPassed: attempt.is_passed,
-          passingPercentage: session!.passing_percentage,
-          previousBest: prior ? Number(prior.score_percentage) : null,
-          cooldownEndsAt: cooldown?.cooldown_ends_at || null,
-          isCleared: Boolean(clearance),
+      return NextResponse.json(
+        {
+          phase: 'result',
+          examName,
+          result: {
+            status: attempt.status,
+            scorePercentage: attempt.score_percentage,
+            scoreCorrect: attempt.score_correct,
+            scoreWrong: attempt.score_wrong,
+            scoreUnanswered: attempt.score_unanswered,
+            isPassed: attempt.is_passed,
+            passingPercentage: session!.passing_percentage,
+            previousBest: prior ? Number(prior.score_percentage) : null,
+            cooldownEndsAt: cooldown?.cooldown_ends_at || null,
+            isCleared: Boolean(clearance),
+          },
         },
-      });
+        { headers: NO_STORE_HEADERS },
+      );
     }
 
     const totalQuestions = session!.questions_per_attempt;
@@ -164,31 +174,34 @@ export async function GET(request: NextRequest) {
     const options = mapShuffledOptions(qRow, aq!.option_map as Record<OptionLetter, OptionLetter>);
     const existingAns = ansByAqId.get(aq!.id);
 
-    return NextResponse.json({
-      phase: 'question',
-      attemptId: attempt.id,
-      examName,
-      questionNumber: aq!.display_order,
-      totalQuestions,
-      answeredCount,
-      unansweredCount,
-      markedCount,
-      allowSkip: session!.allow_skip,
-      serverNow,
-      startedAt: session!.started_at,
-      endsAt: session!.ends_at,
-      durationMinutes: session!.duration_minutes,
-      questionStates,
-      question: {
-        attemptQuestionId: aq!.id,
-        text: qRow.question_text,
-        options,
-        selectedOption: existingAns?.selected_option || null,
-        isSkipped: Boolean(existingAns?.is_skipped),
-        isMarkedForReview: Boolean(existingAns?.is_marked_for_review),
-        clientVersion: Number(existingAns?.client_version || 0),
+    return NextResponse.json(
+      {
+        phase: 'question',
+        attemptId: attempt.id,
+        examName,
+        questionNumber: aq!.display_order,
+        totalQuestions,
+        answeredCount,
+        unansweredCount,
+        markedCount,
+        allowSkip: session!.allow_skip,
+        serverNow,
+        startedAt: session!.started_at,
+        endsAt: session!.ends_at,
+        durationMinutes: session!.duration_minutes,
+        questionStates,
+        question: {
+          attemptQuestionId: aq!.id,
+          text: qRow.question_text,
+          options,
+          selectedOption: existingAns?.selected_option || null,
+          isSkipped: Boolean(existingAns?.is_skipped),
+          isMarkedForReview: Boolean(existingAns?.is_marked_for_review),
+          clientVersion: Number(existingAns?.client_version || 0),
+        },
       },
-    });
+      { headers: NO_STORE_HEADERS },
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
   }

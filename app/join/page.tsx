@@ -99,6 +99,10 @@ function JoinFlow() {
       if (!res.ok) return;
       const data = await res.json();
       if (data.mode === 'authenticated') {
+        if (data.rejoin && data.session?.id) {
+          router.replace(`/exam/${data.session.id}`);
+          return;
+        }
         setSessionInfo(data.session);
         setEmpInfo(data.employee);
         setStep('authenticated');
@@ -106,7 +110,7 @@ function JoinFlow() {
     } catch {
       // Ignore silent check; user can still enter mobile number manually
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     if (initialQrToken || initialCode.length >= 6) {
@@ -117,21 +121,34 @@ function JoinFlow() {
   useEffect(() => {
     if (step !== 'waiting' || !sessionInfo?.id) return;
     const poll = async () => {
-      const res = await fetch(`/api/join/status?sessionId=${sessionInfo.id}`);
-      if (res.ok) {
-        const d = await res.json();
-        setStatusData(d);
-        if (
-          (d.sessionStatus === 'in_progress' || d.sessionStatus === 'completed') &&
-          ['in_progress', 'completed', 'auto_submitted'].includes(d.participantStatus)
-        ) {
-          router.push(`/exam/${sessionInfo.id}`);
+      try {
+        const res = await fetch(`/api/join/status?sessionId=${sessionInfo.id}`, { cache: 'no-store' });
+        if (res.ok) {
+          const d = await res.json();
+          setStatusData(d);
+          if (
+            (d.sessionStatus === 'in_progress' || d.sessionStatus === 'completed') &&
+            ['in_progress', 'completed', 'auto_submitted'].includes(d.participantStatus)
+          ) {
+            router.replace(`/exam/${sessionInfo.id}`);
+          }
         }
+      } catch {
+        // Ignore transient network errors while polling
       }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') poll();
     };
     poll();
     const t = setInterval(poll, 3000);
-    return () => clearInterval(t);
+    window.addEventListener('online', poll);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('online', poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [step, sessionInfo?.id, router]);
 
   // Auto-poll registration approval while employee waits on pending_approval screen
@@ -263,6 +280,10 @@ function JoinFlow() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Couldn't join this session. Try again.");
+        return;
+      }
+      if (data.sessionId) {
+        router.replace(`/exam/${data.sessionId}`);
         return;
       }
       setStep('waiting');
@@ -443,6 +464,10 @@ function JoinFlow() {
         } else {
           setError(data.error || "Couldn't join this session. Try again.");
         }
+        return;
+      }
+      if (data.sessionId) {
+        router.replace(`/exam/${data.sessionId}`);
         return;
       }
       setStep('waiting');

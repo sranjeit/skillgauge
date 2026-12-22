@@ -41,13 +41,16 @@ export async function POST(request: NextRequest) {
     let sessQuery = supabase
       .from('exam_sessions')
       .select('id, name, status, join_expires_at, exams(name, is_active)')
-      .eq('status', 'ready');
+      .in('status', ['ready', 'in_progress']);
 
     if (qrToken) sessQuery = sessQuery.eq('qr_token_hash', hmacSha256(qrToken));
     else sessQuery = sessQuery.eq('session_code_hash', hmacSha256(sessionCode));
 
     const { data: session } = await sessQuery.maybeSingle();
-    if (!session || (session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())) {
+    if (
+      !session ||
+      (session.status === 'ready' && session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())
+    ) {
       return NextResponse.json({ error: 'Invalid or expired session QR/code' }, { status: 404 });
     }
 
@@ -56,12 +59,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'This exam is currently inactive' }, { status: 400 });
     }
 
-    const sessionPayload = { id: session.id, name: session.name, examName: exam.name };
+    const sessionPayload = { id: session.id, name: session.name, examName: exam.name, status: session.status };
+    const isInProgress = session.status === 'in_progress';
 
     // If the caller is already authenticated as this employee, skip PIN re-entry
     if (cookieEmp && cookieEmp.mobile_number === mobile) {
+      if (isInProgress) {
+        const { data: existingPart } = await supabase
+          .from('session_participants')
+          .select('id, status')
+          .eq('session_id', session.id)
+          .eq('employee_id', cookieEmp.id)
+          .maybeSingle();
+        if (!existingPart || !['approved', 'in_progress', 'completed', 'auto_submitted'].includes(existingPart.status)) {
+          return NextResponse.json(
+            { error: 'This exam has already started and is no longer accepting new participants.' },
+            { status: 403 },
+          );
+        }
+      }
       return NextResponse.json({
         mode: 'authenticated',
+        rejoin: isInProgress,
         session: sessionPayload,
         employee: {
           employeeCode: cookieEmp.employee_code,
@@ -78,6 +97,12 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (!emp) {
+      if (isInProgress) {
+        return NextResponse.json(
+          { error: 'This exam has already started and is no longer accepting new participants.' },
+          { status: 403 },
+        );
+      }
       const { data: departments } = await supabase
         .from('departments')
         .select('id, name')
@@ -89,6 +114,21 @@ export async function POST(request: NextRequest) {
         session: sessionPayload,
         departments: departments || [],
       });
+    }
+
+    if (isInProgress) {
+      const { data: existingPart } = await supabase
+        .from('session_participants')
+        .select('id, status')
+        .eq('session_id', session.id)
+        .eq('employee_id', emp.id)
+        .maybeSingle();
+      if (!existingPart || !['approved', 'in_progress', 'completed', 'auto_submitted'].includes(existingPart.status)) {
+        return NextResponse.json(
+          { error: 'This exam has already started and is no longer accepting new participants.' },
+          { status: 403 },
+        );
+      }
     }
 
     const empInfo = {

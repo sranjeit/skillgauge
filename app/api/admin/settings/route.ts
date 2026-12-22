@@ -2,6 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { logAuditEvent } from '@/lib/audit';
+import {
+  BRANDING_SETTING_KEYS,
+  DEFAULT_INITIATIVE_SUBTITLE,
+  DEFAULT_INITIATIVE_TITLE,
+} from '@/lib/branding';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
@@ -12,9 +19,17 @@ export async function GET() {
     const { data: settingsRows } = await supabase
       .from('app_settings')
       .select('key, value')
-      .in('key', ['default_cooldown_days', 'default_passing_percentage', 'default_questions_per_attempt']);
+      .in('key', [
+        'default_cooldown_days',
+        'default_passing_percentage',
+        'default_questions_per_attempt',
+        BRANDING_SETTING_KEYS.initiativeTitle,
+        BRANDING_SETTING_KEYS.initiativeSubtitle,
+      ]);
 
-    const map = new Map((settingsRows || []).map((r) => [r.key, Number(r.value)]));
+    const map = new Map((settingsRows || []).map((r) => [r.key, r.value]));
+    const rawTitle = map.get(BRANDING_SETTING_KEYS.initiativeTitle);
+    const rawSubtitle = map.get(BRANDING_SETTING_KEYS.initiativeSubtitle);
     let admins: any[] = [];
     if (isSuperAdmin) {
       const [{ data: adminRows }, { data: authUsers }] = await Promise.all([
@@ -30,9 +45,11 @@ export async function GET() {
 
     return NextResponse.json({
       isSuperAdmin,
-      defaultCooldownDays: map.get('default_cooldown_days') ?? 7,
-      defaultPassingPercentage: map.get('default_passing_percentage') ?? 80,
-      defaultQuestionsPerAttempt: map.get('default_questions_per_attempt') ?? 20,
+      defaultCooldownDays: Number(map.get('default_cooldown_days') ?? 7),
+      defaultPassingPercentage: Number(map.get('default_passing_percentage') ?? 80),
+      defaultQuestionsPerAttempt: Number(map.get('default_questions_per_attempt') ?? 20),
+      initiativeTitle: typeof rawTitle === 'string' ? rawTitle : DEFAULT_INITIATIVE_TITLE,
+      initiativeSubtitle: typeof rawSubtitle === 'string' ? rawSubtitle : DEFAULT_INITIATIVE_SUBTITLE,
       admins,
     });
   } catch (err: any) {
@@ -49,6 +66,33 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json();
+    const supabase = createSupabaseServiceClient();
+
+    // Branding text update
+    if (body.section === 'branding') {
+      const title = typeof body.initiativeTitle === 'string' ? body.initiativeTitle.trim() : '';
+      const subtitle = typeof body.initiativeSubtitle === 'string' ? body.initiativeSubtitle.trim() : '';
+      if (title.length > 160 || subtitle.length > 200) {
+        return NextResponse.json({ error: 'Branding text is too long (max 160 / 200 characters).' }, { status: 400 });
+      }
+      const rows = [
+        { key: BRANDING_SETTING_KEYS.initiativeTitle, value: title, updated_by: admin.id },
+        { key: BRANDING_SETTING_KEYS.initiativeSubtitle, value: subtitle, updated_by: admin.id },
+      ];
+      const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' });
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      await logAuditEvent({
+        actorId: admin.id,
+        action: 'settings.update_branding',
+        entityType: 'app_settings',
+        entityId: 'branding',
+        details: { initiative_title: title, initiative_subtitle: subtitle },
+      });
+
+      return NextResponse.json({ initiativeTitle: title, initiativeSubtitle: subtitle });
+    }
+
     const days = Number(body.defaultCooldownDays);
     const passing = Number(body.defaultPassingPercentage ?? 80);
     const qCount = Number(body.defaultQuestionsPerAttempt ?? 20);
@@ -63,7 +107,6 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Questions per attempt must be between 1 and 200' }, { status: 400 });
     }
 
-    const supabase = createSupabaseServiceClient();
     const rows = [
       { key: 'default_cooldown_days', value: days, updated_by: admin.id },
       { key: 'default_passing_percentage', value: passing, updated_by: admin.id },

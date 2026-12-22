@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
-import { isParticipantDisconnected } from '@/lib/exam';
+import { buildScoreDistribution, isParticipantDisconnected } from '@/lib/exam';
+
+export const dynamic = 'force-dynamic';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   try {
@@ -18,18 +22,24 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     if (!leaderboard) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
 
     if ((leaderboard as any).status === 'completed') {
-      const [{ data: summary, error: sumErr }, { data: results }, { data: sessRow }] = await Promise.all([
-        supabase.rpc('get_session_after_exam_summary', { p_session_id: sessionId }),
-        supabase
-          .from('exam_results')
-          .select('score_percentage, is_passed')
-          .eq('session_id', sessionId),
-        supabase
-          .from('exam_sessions')
-          .select('passing_percentage')
-          .eq('id', sessionId)
-          .maybeSingle(),
-      ]);
+      const [{ data: summary, error: sumErr }, { data: results }, { data: sessRow }, { data: approvedParts }] =
+        await Promise.all([
+          supabase.rpc('get_session_after_exam_summary', { p_session_id: sessionId }),
+          supabase
+            .from('exam_results')
+            .select('score_percentage, is_passed, exam_attempts(answered_count)')
+            .eq('session_id', sessionId),
+          supabase
+            .from('exam_sessions')
+            .select('passing_percentage')
+            .eq('id', sessionId)
+            .maybeSingle(),
+          supabase
+            .from('session_participants')
+            .select('id, status')
+            .eq('session_id', sessionId)
+            .in('status', ['approved', 'in_progress', 'completed', 'auto_submitted']),
+        ]);
       if (sumErr) return NextResponse.json({ error: sumErr.message }, { status: 500 });
 
       const rows = results || [];
@@ -38,36 +48,34 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       const failedCount = Math.max(0, total - passedCount);
       const passRatePct = total > 0 ? Math.round((passedCount / total) * 1000) / 10 : 0;
 
-      const buckets = [
-        { label: '<40%', count: 0 },
-        { label: '40–59%', count: 0 },
-        { label: '60–79%', count: 0 },
-        { label: '80–100%', count: 0 },
-      ];
-      for (const r of rows) {
-        const sc = Number(r.score_percentage || 0);
-        if (sc < 40) buckets[0].count += 1;
-        else if (sc < 60) buckets[1].count += 1;
-        else if (sc < 80) buckets[2].count += 1;
-        else buckets[3].count += 1;
-      }
+      const { buckets, notParticipatedCount } = buildScoreDistribution(
+        (rows as any[]).map((r) => ({
+          score_percentage: Number(r.score_percentage || 0),
+          answered_count: Number(r.exam_attempts?.answered_count ?? 0),
+        })),
+        (approvedParts || []).length,
+      );
 
       const topScore = Number((summary as any)?.top_scorers?.[0]?.score_percentage ?? -1);
       const allTime = Number((summary as any)?.all_time_best?.score_percentage ?? -1);
       const isNewRecord = topScore > 0 && allTime > 0 && topScore >= allTime;
 
-      return NextResponse.json({
-        mode: 'summary',
-        summary: {
-          ...(summary as any),
-          passing_percentage: sessRow?.passing_percentage ?? null,
-          passed_count: passedCount,
-          failed_count: failedCount,
-          pass_rate_pct: passRatePct,
-          distribution: buckets,
-          is_new_record: isNewRecord,
+      return NextResponse.json(
+        {
+          mode: 'summary',
+          summary: {
+            ...(summary as any),
+            passing_percentage: sessRow?.passing_percentage ?? null,
+            passed_count: passedCount,
+            failed_count: failedCount,
+            not_participated_count: notParticipatedCount,
+            pass_rate_pct: passRatePct,
+            distribution: buckets,
+            is_new_record: isNewRecord,
+          },
         },
-      });
+        { headers: NO_STORE_HEADERS },
+      );
     }
 
     // Live mode: enrich with average question completion %, submitted count, and disconnected count
@@ -99,15 +107,18 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       ['submitted', 'auto_submitted'].includes(a.status),
     ).length;
 
-    return NextResponse.json({
-      mode: 'live',
-      leaderboard: {
-        ...lb,
-        avg_completion_pct: avgCompletionPct,
-        submitted_count: submittedCount,
-        disconnected_count: disconnectedCount,
+    return NextResponse.json(
+      {
+        mode: 'live',
+        leaderboard: {
+          ...lb,
+          avg_completion_pct: avgCompletionPct,
+          submitted_count: submittedCount,
+          disconnected_count: disconnectedCount,
+        },
       },
-    });
+      { headers: NO_STORE_HEADERS },
+    );
   } catch (err: any) {
     if (err instanceof UnauthorizedError) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });

@@ -46,3 +46,54 @@ export function getTimerBand(elapsedSec: number, durationMinutes: number): Timer
   if (pct >= 70) return 'amber';
   return 'green';
 }
+
+/** Live dashboard shows Top 50% of approved participants, capped at max 10. */
+export function getLeaderboardTopLimit(approvedCount: number): number {
+  if (approvedCount <= 0) return 0;
+  return Math.min(10, Math.ceil(approvedCount * 0.5));
+}
+
+export interface ScoreDistributionBucket {
+  label: string;
+  count: number;
+  is_not_participated?: boolean;
+}
+
+/**
+ * Builds the anonymous score distribution for a completed session.
+ * Participants with 0 answered questions (or missing results) are grouped under
+ * "Not participated" instead of "<40%", and that bucket is included only if count > 0.
+ */
+export function buildScoreDistribution(
+  results: { score_percentage: number; answered_count: number }[],
+  approvedCount = results.length,
+): { buckets: ScoreDistributionBucket[]; notParticipatedCount: number } {
+  const scoreBuckets: ScoreDistributionBucket[] = [
+    { label: '<40%', count: 0 },
+    { label: '40–59%', count: 0 },
+    { label: '60–79%', count: 0 },
+    { label: '80–100%', count: 0 },
+  ];
+
+  let zeroAnswerResults = 0;
+  for (const r of results) {
+    if (Number(r.answered_count || 0) <= 0) {
+      zeroAnswerResults += 1;
+      continue;
+    }
+    const sc = Number(r.score_percentage || 0);
+    if (sc < 40) scoreBuckets[0].count += 1;
+    else if (sc < 60) scoreBuckets[1].count += 1;
+    else if (sc < 80) scoreBuckets[2].count += 1;
+    else scoreBuckets[3].count += 1;
+  }
+
+  const missingResultCount = Math.max(0, approvedCount - results.length);
+  const notParticipatedCount = zeroAnswerResults + missingResultCount;
+  const buckets =
+    notParticipatedCount > 0
+      ? [{ label: 'Not participated', count: notParticipatedCount, is_not_participated: true }, ...scoreBuckets]
+      : scoreBuckets;
+
+  return { buckets, notParticipatedCount };
+}

@@ -8,6 +8,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { Dialog } from '@/components/ui/Dialog';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
+import { DEFAULT_INITIATIVE_SUBTITLE, DEFAULT_INITIATIVE_TITLE } from '@/lib/branding';
 
 interface AdminProfile {
   id: string;
@@ -23,11 +24,14 @@ export default function AdminSettingsPage() {
   const [cooldownDays, setCooldownDays] = useState(7);
   const [passingPct, setPassingPct] = useState(80);
   const [questionsPerAttempt, setQuestionsPerAttempt] = useState(20);
+  const [initiativeTitle, setInitiativeTitle] = useState(DEFAULT_INITIATIVE_TITLE);
+  const [initiativeSubtitle, setInitiativeSubtitle] = useState(DEFAULT_INITIATIVE_SUBTITLE);
   const [admins, setAdmins] = useState<AdminProfile[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingBranding, setSavingBranding] = useState(false);
 
   // Add admin dialog
   const [addOpen, setAddOpen] = useState(false);
@@ -47,6 +51,12 @@ export default function AdminSettingsPage() {
       setCooldownDays(data.defaultCooldownDays ?? 7);
       setPassingPct(data.defaultPassingPercentage ?? 80);
       setQuestionsPerAttempt(data.defaultQuestionsPerAttempt ?? 20);
+      setInitiativeTitle(
+        typeof data.initiativeTitle === 'string' ? data.initiativeTitle : DEFAULT_INITIATIVE_TITLE,
+      );
+      setInitiativeSubtitle(
+        typeof data.initiativeSubtitle === 'string' ? data.initiativeSubtitle : DEFAULT_INITIATIVE_SUBTITLE,
+      );
       setAdmins(data.admins || []);
     } catch (e: any) {
       setError(e.message || 'Could not load settings.');
@@ -79,6 +89,31 @@ export default function AdminSettingsPage() {
       toast(e.message || 'Could not save settings.', 'error');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveBranding(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingBranding(true);
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: 'branding',
+          initiativeTitle,
+          initiativeSubtitle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save branding text.');
+      setInitiativeTitle(data.initiativeTitle ?? '');
+      setInitiativeSubtitle(data.initiativeSubtitle ?? '');
+      toast('Login attribution text updated.', 'success');
+    } catch (e: any) {
+      toast(e.message || 'Could not save branding text.', 'error');
+    } finally {
+      setSavingBranding(false);
     }
   }
 
@@ -169,6 +204,72 @@ export default function AdminSettingsPage() {
             <Button type="submit" loading={saving}>Save defaults</Button>
           ) : (
             <p className="text-caption text-slate-500">Only Super Admins can change global defaults.</p>
+          )}
+        </form>
+      </Card>
+
+      <Card className="space-y-5">
+        <div>
+          <h2 className="text-section text-slate-900">Login attribution text</h2>
+          <p className="text-caption text-slate-500">
+            Customize the initiative heading and department/division line displayed on the Admin Login screen.
+          </p>
+        </div>
+
+        <form onSubmit={saveBranding} className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Input
+              label="Line 1 (Initiative heading)"
+              value={initiativeTitle}
+              maxLength={160}
+              onChange={(e) => setInitiativeTitle(e.target.value)}
+              placeholder={DEFAULT_INITIATIVE_TITLE}
+              disabled={!isSuperAdmin}
+            />
+            <Input
+              label="Line 2 (Department / division)"
+              value={initiativeSubtitle}
+              maxLength={200}
+              onChange={(e) => setInitiativeSubtitle(e.target.value)}
+              placeholder={DEFAULT_INITIATIVE_SUBTITLE}
+              disabled={!isSuperAdmin}
+            />
+          </div>
+
+          {(initiativeTitle.trim() || initiativeSubtitle.trim()) && (
+            <div className="rounded-xl bg-[#0a192f] px-5 py-4 text-right">
+              <div className="inline-block max-w-[360px] border-r-2 border-sky-400/60 pr-3.5 text-right">
+                {initiativeTitle.trim() && (
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-sky-300/90">
+                    {initiativeTitle.trim()}
+                  </p>
+                )}
+                {initiativeSubtitle.trim() && (
+                  <p className="mt-0.5 text-xs font-medium leading-snug text-slate-200">
+                    {initiativeSubtitle.trim()}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {isSuperAdmin ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" loading={savingBranding}>Save text</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={savingBranding}
+                onClick={() => {
+                  setInitiativeTitle(DEFAULT_INITIATIVE_TITLE);
+                  setInitiativeSubtitle(DEFAULT_INITIATIVE_SUBTITLE);
+                }}
+              >
+                Reset to default
+              </Button>
+            </div>
+          ) : (
+            <p className="text-caption text-slate-500">Only Super Admins can edit login attribution text.</p>
           )}
         </form>
       </Card>

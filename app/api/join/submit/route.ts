@@ -36,12 +36,15 @@ export async function POST(request: NextRequest) {
       let sessQuery = supabase
         .from('exam_sessions')
         .select('id, exam_id, status, join_expires_at, exams(name)')
-        .eq('status', 'ready');
+        .in('status', ['ready', 'in_progress']);
       if (qrToken) sessQuery = sessQuery.eq('qr_token_hash', hmacSha256(qrToken));
       else sessQuery = sessQuery.eq('session_code_hash', hmacSha256(sessionCode));
       const { data: session } = await sessQuery.maybeSingle();
 
-      if (!session || (session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())) {
+      if (
+        !session ||
+        (session.status === 'ready' && session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())
+      ) {
         return NextResponse.json({ error: 'Session is not open for joining' }, { status: 404 });
       }
 
@@ -87,12 +90,15 @@ export async function POST(request: NextRequest) {
     let sessQuery = supabase
       .from('exam_sessions')
       .select('id, exam_id, status, join_expires_at, exams(name)')
-      .eq('status', 'ready');
+      .in('status', ['ready', 'in_progress']);
     if (qrToken) sessQuery = sessQuery.eq('qr_token_hash', hmacSha256(qrToken));
     else sessQuery = sessQuery.eq('session_code_hash', hmacSha256(sessionCode));
     const { data: session } = await sessQuery.maybeSingle();
 
-    if (!session || (session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())) {
+    if (
+      !session ||
+      (session.status === 'ready' && session.join_expires_at && new Date(session.join_expires_at).getTime() <= Date.now())
+    ) {
       return NextResponse.json({ error: 'Session is not open for joining' }, { status: 404 });
     }
 
@@ -105,6 +111,12 @@ export async function POST(request: NextRequest) {
 
     // Path 1: First-time employee self-registration (pending Coordinator verification; no PIN yet)
     if (!emp) {
+      if (session.status !== 'ready') {
+        return NextResponse.json(
+          { error: 'This exam has already started and is no longer accepting new registrations.' },
+          { status: 403 },
+        );
+      }
       const fullName = String(body.fullName || '').trim();
       const departmentId = String(body.departmentId || '').trim();
       if (!fullName || !departmentId) {

@@ -145,7 +145,11 @@ function EmployeeLoginForm() {
         return;
       }
       toast.push('success', 'Signed in');
-      router.replace(nextPath);
+      if (nextPath === '/employee/dashboard' && data.activeSessionId) {
+        router.replace(`/exam/${data.activeSessionId}`);
+      } else {
+        router.replace(nextPath);
+      }
     } catch {
       setFormErr("Couldn't reach the server. Check your connection and try again.");
     } finally {

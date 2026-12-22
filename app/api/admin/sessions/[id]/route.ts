@@ -6,6 +6,8 @@ import { maskMobile } from '@/lib/validation';
 import { isParticipantDisconnected } from '@/lib/exam';
 import { logAuditEvent } from '@/lib/audit';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   try {
     const admin = await requireAdminApi();
