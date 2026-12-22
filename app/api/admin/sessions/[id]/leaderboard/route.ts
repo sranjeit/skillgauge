@@ -78,8 +78,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       );
     }
 
-    // Live mode: enrich with average question completion %, submitted count, and disconnected count
-    const [{ data: attempts }, { data: activeParts }] = await Promise.all([
+    // Live mode: enrich with average question completion %, submitted count, disconnected count, and rejoin code
+    const [{ data: attempts }, { data: activeParts }, { data: secret }] = await Promise.all([
       supabase
         .from('exam_attempts')
         .select('answered_count, status')
@@ -89,6 +89,11 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
         .select('status, last_seen_at')
         .eq('session_id', sessionId)
         .in('status', ['approved', 'in_progress']),
+      supabase
+        .from('session_join_secrets')
+        .select('session_code')
+        .eq('session_id', sessionId)
+        .maybeSingle(),
     ]);
 
     const nowMs = Date.now();
@@ -112,6 +117,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
         mode: 'live',
         leaderboard: {
           ...lb,
+          session_code: secret?.session_code || null,
           avg_completion_pct: avgCompletionPct,
           submitted_count: submittedCount,
           disconnected_count: disconnectedCount,

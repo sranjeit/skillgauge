@@ -38,18 +38,21 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     }
 
     let joinDisplay: { sessionCode: string; joinUrl: string; qrDataUrl: string; expiresAt: string } | null = null;
-    if (session.status === 'ready') {
+    let rejoinCode: string | null = null;
+    if (session.status === 'ready' || session.status === 'in_progress') {
       const { data: secret } = await supabase
         .from('session_join_secrets')
         .select('qr_token, session_code, expires_at')
         .eq('session_id', sessionId)
         .maybeSingle();
 
-      if (secret && new Date(secret.expires_at).getTime() > Date.now()) {
+      if (session.status === 'ready' && secret && new Date(secret.expires_at).getTime() > Date.now()) {
         const origin = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
         const joinUrl = `${origin.replace(/\/$/, '')}/join?t=${encodeURIComponent(secret.qr_token)}`;
         const qrDataUrl = await QRCode.toDataURL(joinUrl, { width: 320, margin: 2 });
         joinDisplay = { sessionCode: secret.session_code, joinUrl, qrDataUrl, expiresAt: secret.expires_at };
+      } else if (session.status === 'in_progress' && secret?.session_code) {
+        rejoinCode = secret.session_code;
       }
     }
 
@@ -138,6 +141,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({
       session: { ...session, exam_name: (session as any).exams?.name || 'Unknown' },
       joinDisplay,
+      rejoinCode,
       participants: formatted,
       pendingRegistrations,
       pendingCooldownRequests,

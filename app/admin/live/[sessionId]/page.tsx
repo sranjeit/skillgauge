@@ -493,6 +493,18 @@ export default function BigScreenPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
             <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
+            {lb.session_code && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${
+                  darkMode
+                    ? 'bg-sky-400/15 text-sky-200 ring-1 ring-sky-400/35'
+                    : 'bg-sky-50 text-navy ring-1 ring-sky-200'
+                }`}
+              >
+                <span className="uppercase tracking-wider opacity-80">Session code</span>
+                <span className="font-mono text-sm font-bold tracking-[0.18em]">{lb.session_code}</span>
+              </span>
+            )}
             {disconnectedCount > 0 && (
               <span
                 role="status"

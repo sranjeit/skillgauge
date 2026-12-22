@@ -145,6 +145,12 @@ export default function SessionMonitoringPage() {
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-page text-slate-900">{session.exam_name}</h1>
             <Pill status={session.status} />
+            {session.status === 'in_progress' && data.rejoinCode && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-3 py-1 text-caption font-semibold text-navy ring-1 ring-sky-200">
+                <span className="uppercase tracking-wider text-slate-500">Rejoin code</span>
+                <span className="font-mono text-sm font-bold tracking-[0.18em]">{data.rejoinCode}</span>
+              </span>
+            )}
             {session.status === 'in_progress' && remainingSec !== null && (
               <span className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-mono text-body-desktop font-semibold tabular-nums ${timerCls}`}>
                 <Clock className="h-4 w-4" aria-hidden="true" />

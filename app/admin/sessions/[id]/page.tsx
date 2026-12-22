@@ -279,7 +279,7 @@ export default function SessionReadyPage() {
               </Button>
             </>
           ) : (
-            <div className="py-12 space-y-2">
+            <div className="py-12 space-y-3">
               <Pill status={session.status} />
               <p className="text-card text-slate-900">
                 {session.status === 'in_progress'
@@ -288,9 +288,18 @@ export default function SessionReadyPage() {
                   ? 'Exam completed'
                   : 'Joining is closed'}
               </p>
-              <p className="text-body-desktop text-slate-500">
-                The QR code and session code have been purged.
-              </p>
+              {session.status === 'in_progress' && data.rejoinCode ? (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-caption text-slate-500">Rejoin code for approved participants</p>
+                  <p className="font-mono text-3xl font-bold tracking-[0.2em] tabular-nums text-navy">
+                    {data.rejoinCode}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-body-desktop text-slate-500">
+                  The QR code and session code have been purged.
+                </p>
+              )}
             </div>
           )}
         </Card>
