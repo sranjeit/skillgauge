@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Copy, Check } from 'lucide-react';
+import { Copy, Check, Trash2 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/Pill';
@@ -74,6 +74,9 @@ export default function EmployeesPage() {
 
   // Deactivate confirm
   const [deactivateTarget, setDeactivateTarget] = useState<Employee | null>(null);
+
+  // Permanent delete confirm (Super Admin only)
+  const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
 
   const loadDepartments = useCallback(async () => {
     const res = await fetch('/api/admin/departments');
@@ -250,6 +253,23 @@ export default function EmployeesPage() {
       await loadEmployees();
     } catch (e: any) {
       toast(e.message || 'Could not update employee.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteEmployee(emp: Employee) {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/employees/${emp.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not delete employee.');
+      setDeleteTarget(null);
+      toast(`${emp.full_name} (${emp.employee_code || 'employee'}) and all related data deleted.`, 'success');
+      await Promise.all([loadEmployees(), loadAccountRequests()]);
+      window.dispatchEvent(new Event('sg-nav-counts-refresh'));
+    } catch (e: any) {
+      toast(e.message || 'Could not delete employee.', 'error');
     } finally {
       setSaving(false);
     }
@@ -529,6 +549,19 @@ export default function EmployeesPage() {
                             )}
                           </>
                         )}
+                        {isSuperAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={saving}
+                            onClick={() => setDeleteTarget(emp)}
+                            className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                            aria-label={`Delete ${emp.full_name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Delete
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -642,6 +675,17 @@ export default function EmployeesPage() {
         title={`Deactivate ${deactivateTarget?.full_name || 'employee'}`}
         description="Deactivated employees cannot join new sessions or sign in. Past exam records stay intact."
         confirmLabel="Deactivate"
+        danger
+        loading={saving}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteEmployee(deleteTarget)}
+        title={`Permanently delete ${deleteTarget?.full_name || 'employee'}?`}
+        description={`This will permanently delete ${deleteTarget?.full_name || 'this employee'}${deleteTarget?.employee_code ? ` (${deleteTarget.employee_code})` : ''} and ALL related records — including exam attempts, answers, results, clearances, cooldowns, overrides, session history, requests, and login credentials. This action cannot be undone.`}
+        confirmLabel="Delete permanently"
         danger
         loading={saving}
       />
