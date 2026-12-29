@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -22,6 +22,21 @@ import { ConfirmDialog } from '@/components/ui/Dialog';
 import { formatDateTimeIST, formatElapsed, formatSessionTitle } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
 import { useScreenWakeLock } from '@/lib/useWakeLock';
+
+function renderSessionTitle(name: string | null | undefined) {
+  const formatted = formatSessionTitle(name);
+  const parts = formatted.split(/(\b\d+(?:st|nd|rd|th)\b)/gi);
+  return parts.map((part, idx) => {
+    const match = part.match(/^(\d+)(st|nd|rd|th)$/i);
+    if (!match) return <Fragment key={idx}>{part}</Fragment>;
+    return (
+      <Fragment key={idx}>
+        {match[1]}
+        <sup className="ml-[1px] text-[0.55em] font-semibold">{match[2]}</sup>
+      </Fragment>
+    );
+  });
+}
 
 export default function BigScreenPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -266,7 +281,7 @@ export default function BigScreenPage() {
                   <span className={`text-xs ${muted}`}>{formatDateTimeIST(s.completed_at)}</span>
                 )}
               </div>
-              <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{formatSessionTitle(s.session_name)}</h1>
+              <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{renderSessionTitle(s.session_name)}</h1>
             </div>
           </div>
           <div
@@ -544,7 +559,7 @@ export default function BigScreenPage() {
                 </span>
               )}
             </div>
-            <h1 className="truncate text-2xl font-bold tracking-tight xl:text-3xl">{formatSessionTitle(lb.session_name)}</h1>
+            <h1 className="truncate text-2xl font-bold tracking-tight xl:text-3xl">{renderSessionTitle(lb.session_name)}</h1>
           </div>
         </div>
 
