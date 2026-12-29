@@ -19,7 +19,7 @@ import {
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { CompanyLogo, Logo } from '@/components/ui/Logo';
 import { ConfirmDialog } from '@/components/ui/Dialog';
-import { formatDateTimeIST, formatElapsed } from '@/lib/format';
+import { formatDateTimeIST, formatElapsed, formatSessionTitle } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
 import { useScreenWakeLock } from '@/lib/useWakeLock';
 
@@ -266,7 +266,7 @@ export default function BigScreenPage() {
                   <span className={`text-xs ${muted}`}>{formatDateTimeIST(s.completed_at)}</span>
                 )}
               </div>
-              <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{s.session_name}</h1>
+              <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{formatSessionTitle(s.session_name)}</h1>
             </div>
           </div>
           <div
@@ -285,7 +285,14 @@ export default function BigScreenPage() {
             <button type="button" onClick={() => setDarkMode(!darkMode)} className={btnCls}>
               {darkMode ? 'Light theme' : 'Dark theme'}
             </button>
-            <Link href={`/admin/sessions/${sessionId}`} className={btnCls}>
+            <Link
+              href={`/admin/sessions/${sessionId}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-body-desktop font-semibold shadow-sm transition-colors ${
+                darkMode
+                  ? 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                  : 'bg-navy text-white hover:bg-navy-light'
+              }`}
+            >
               Back to session
             </Link>
           </div>
@@ -537,7 +544,7 @@ export default function BigScreenPage() {
                 </span>
               )}
             </div>
-            <h1 className="truncate text-2xl font-bold tracking-tight xl:text-3xl">{lb.session_name}</h1>
+            <h1 className="truncate text-2xl font-bold tracking-tight xl:text-3xl">{formatSessionTitle(lb.session_name)}</h1>
           </div>
         </div>
 

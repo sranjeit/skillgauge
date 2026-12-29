@@ -4,6 +4,7 @@ import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { SessionCreateSchema } from '@/lib/validation';
 import { generateQrToken, generateSessionCode, hmacSha256 } from '@/lib/security';
 import { logAuditEvent } from '@/lib/audit';
+import { formatOrdinalShortDateIST } from '@/lib/format';
 
 export async function GET() {
   try {
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
     const qrToken = generateQrToken();
     const sessionCode = generateSessionCode(6);
     const expiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
-    const sessionName = parsed.data.name || `${exam.name} — ${new Date().toLocaleDateString('en-IN')}`;
+    const sessionName = parsed.data.name || `${exam.name} — ${formatOrdinalShortDateIST()}`;
 
     const { data: session, error } = await supabase
       .from('exam_sessions')
