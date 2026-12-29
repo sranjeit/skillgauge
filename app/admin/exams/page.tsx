@@ -58,7 +58,7 @@ export default function ExamsListPage() {
         <div>
           <h1 className="text-page text-slate-900">Question bank and exams</h1>
           <p className="mt-1 text-body-desktop text-slate-500">
-            Each exam owns one question bank and its own passing, cooldown, and department settings.
+            Each exam owns one question bank and its own cooldown and department settings.
           </p>
         </div>
         <Link href="/admin/exams/new">
@@ -109,7 +109,6 @@ export default function ExamsListPage() {
                 <tr>
                   <th className="px-4 py-3">Exam name</th>
                   <th className="px-4 py-3 text-right">Active questions</th>
-                  <th className="px-4 py-3 text-right">Passing %</th>
                   <th className="px-4 py-3 text-right">Cooldown</th>
                   <th className="px-4 py-3">Departments</th>
                   <th className="px-4 py-3">Status</th>
@@ -128,7 +127,6 @@ export default function ExamsListPage() {
                       {ex.active_question_count}
                       <span className="text-caption text-slate-400"> / {ex.questions_per_attempt} req</span>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-slate-700">{ex.passing_percentage}%</td>
                     <td className="px-4 py-3 text-right tabular-nums text-slate-700">
                       {ex.cooldown_days ?? defaultCooldown}d
                     </td>

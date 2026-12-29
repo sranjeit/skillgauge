@@ -312,7 +312,6 @@ export default function EmployeeExamsPage() {
                           </div>
                           <div className="min-w-0">
                             <div className="truncate text-sm font-semibold text-slate-900">{p.exam_name}</div>
-                            <div className="text-xs text-slate-500">Target score {p.passing_percentage}%</div>
                           </div>
                         </div>
                         {p.cooldown_ends_at ? (

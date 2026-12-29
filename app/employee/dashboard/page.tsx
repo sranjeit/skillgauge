@@ -190,7 +190,6 @@ export default function EmployeeDashboardPage() {
                   <Card key={p.exam_id} className="flex items-center justify-between gap-3 rounded-2xl p-3.5">
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold text-slate-900">{p.exam_name}</div>
-                      <div className="text-xs text-slate-500">Target score {p.passing_percentage}%</div>
                     </div>
                     {p.cooldown_ends_at ? (
                       <Pill status="cooldown" label={`Retake ${formatDateIST(p.cooldown_ends_at)}`} />

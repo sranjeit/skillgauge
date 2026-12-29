@@ -376,14 +376,15 @@ export default function BigScreenPage() {
               <div className={`rounded-2xl p-6 ${cardBg}`}>
                 <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${muted}`}>
                   <Award className="h-4 w-4" aria-hidden="true" />
-                  Target Achieved
+                  Outstanding
                 </div>
                 <div className="mt-3 text-5xl font-bold tabular-nums text-emerald-400">
-                  {s.pass_rate_pct !== undefined ? `${s.pass_rate_pct}%` : '—'}
+                  {s.participant_count > 0
+                    ? `${Math.round(((distribution.find((b) => b.label === '80–100%')?.count ?? 0) / s.participant_count) * 100)}%`
+                    : '—'}
                 </div>
                 <div className={`mt-1.5 text-xs ${muted}`}>
-                  {s.passed_count ?? 0} of {s.participant_count} achieved target
-                  {s.passing_percentage ? ` (≥ ${s.passing_percentage}%)` : ''}
+                  {distribution.find((b) => b.label === '80–100%')?.count ?? 0} of {s.participant_count} scored 80%+
                 </div>
               </div>
             </div>

@@ -340,14 +340,6 @@ export default function ExamDetailPage() {
               <Input label="Exam name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
               <Input label="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               <Input
-                label="Passing percentage"
-                type="number"
-                min={1}
-                max={100}
-                value={form.passing_percentage}
-                onChange={(e) => setForm({ ...form, passing_percentage: e.target.value })}
-              />
-              <Input
                 label="Cooldown days"
                 type="number"
                 min={1}

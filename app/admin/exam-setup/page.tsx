@@ -127,7 +127,7 @@ export default function ExamSetupPage() {
             >
               {exams.map((ex) => (
                 <option key={ex.id} value={ex.id}>
-                  {ex.name} ({ex.active_question_count} active questions, {ex.passing_percentage}% target)
+                  {ex.name} ({ex.active_question_count} active questions)
                 </option>
               ))}
             </Select>
@@ -165,10 +165,6 @@ export default function ExamSetupPage() {
                 .
               </div>
             )}
-
-            <p className="text-caption text-slate-500">
-              Participants can join for 4 hours or until you start the exam.
-            </p>
 
             <Button type="submit" fullWidth disabled={!selected || shortfall > 0 || requestedQuestions < 1} loading={submitting}>
               Create session

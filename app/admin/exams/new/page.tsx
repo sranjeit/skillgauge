@@ -165,7 +165,6 @@ export default function NewExamPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <Input label="Exam name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Electrical Safety" required />
               <Input label="Description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional topic summary" />
-              <Input label="Passing percentage" type="number" min={1} max={100} value={passingPct} onChange={(e) => setPassingPct(Number(e.target.value))} />
               <Input
                 label="Cooldown days (optional)"
                 type="number"

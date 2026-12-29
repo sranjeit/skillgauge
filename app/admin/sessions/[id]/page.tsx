@@ -326,10 +326,6 @@ export default function SessionReadyPage() {
                 <dt className="text-caption text-slate-500">Duration</dt>
                 <dd className="font-semibold tabular-nums text-slate-900">{session.duration_minutes} minutes</dd>
               </div>
-              <div>
-                <dt className="text-caption text-slate-500">Passing score</dt>
-                <dd className="font-semibold tabular-nums text-slate-900">{session.passing_percentage}%</dd>
-              </div>
               {remainingSec !== null && (
                 <div>
                   <dt className="text-caption text-slate-500">Join expiry</dt>
@@ -691,7 +687,6 @@ export default function SessionReadyPage() {
           <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-body-desktop">
             <div><dt className="text-caption text-slate-500">Exam</dt><dd className="font-medium text-slate-900">{session.exam_name}</dd></div>
             <div><dt className="text-caption text-slate-500">Questions</dt><dd className="font-semibold tabular-nums">{session.questions_per_attempt}</dd></div>
-            <div><dt className="text-caption text-slate-500">Passing %</dt><dd className="font-semibold tabular-nums">{session.passing_percentage}%</dd></div>
             <div><dt className="text-caption text-slate-500">Approved</dt><dd className="font-semibold tabular-nums text-emerald-700">{counts.approved}</dd></div>
             <div><dt className="text-caption text-slate-500">Waiting (excluded)</dt><dd className="font-semibold tabular-nums text-amber-700">{counts.waiting}</dd></div>
           </dl>

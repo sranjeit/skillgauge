@@ -574,7 +574,6 @@ export default function ExamPage() {
             </div>
             <div>
               <div className="text-5xl font-bold tabular-nums text-navy">{r.scorePercentage}%</div>
-              <p className="mt-1 text-caption text-slate-500">Target score: {r.passingPercentage}%</p>
             </div>
             <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-caption">
               <div>

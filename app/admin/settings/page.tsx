@@ -171,7 +171,7 @@ export default function AdminSettingsPage() {
         </div>
 
         <form onSubmit={saveDefaults} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             <Input
               label="Default cooldown days"
               type="number"
@@ -179,15 +179,6 @@ export default function AdminSettingsPage() {
               max={365}
               value={cooldownDays}
               onChange={(e) => setCooldownDays(Number(e.target.value))}
-              disabled={!isSuperAdmin}
-            />
-            <Input
-              label="Default passing %"
-              type="number"
-              min={1}
-              max={100}
-              value={passingPct}
-              onChange={(e) => setPassingPct(Number(e.target.value))}
               disabled={!isSuperAdmin}
             />
             <Input
