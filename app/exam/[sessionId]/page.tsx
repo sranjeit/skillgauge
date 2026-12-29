@@ -569,7 +569,6 @@ export default function ExamPage() {
               <h1 className="text-section text-slate-900">{state.examName}</h1>
               <div className="flex justify-center gap-2">
                 <Pill status={getScoreRating(r.scorePercentage).status} />
-                {r.isPassed && <Pill status="cleared" />}
               </div>
             </div>
             <div>
@@ -595,9 +594,9 @@ export default function ExamPage() {
                 {r.previousBest !== null ? `${r.previousBest}%` : 'First attempt'}
               </span>
             </p>
-            {!r.isPassed && r.cooldownEndsAt && (
+            {r.cooldownEndsAt && (
               <div className="rounded-xl bg-amber-50 p-3 text-body-desktop text-amber-900 ring-1 ring-amber-200">
-                Retake available on <span className="font-semibold">{formatDateIST(r.cooldownEndsAt)}</span>
+                Next attempt available on <span className="font-semibold">{formatDateIST(r.cooldownEndsAt)}</span>
               </div>
             )}
             <Link href="/employee/dashboard" className="block">

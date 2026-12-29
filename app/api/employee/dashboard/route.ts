@@ -60,7 +60,7 @@ export async function GET() {
     }
 
     const pendingExams = (exams || [])
-      .filter((ex) => (ex.all_departments || deptExamIds.has(ex.id)) && !clearedSet.has(ex.id))
+      .filter((ex) => ex.all_departments || deptExamIds.has(ex.id))
       .map((ex) => ({
         exam_id: ex.id,
         exam_name: ex.name,

@@ -40,7 +40,6 @@ export default function EmployeeResultPage() {
             <h1 className="text-xl font-semibold text-slate-900">{data.examName}</h1>
             <div className="flex justify-center gap-2">
               <Pill status={getScoreRating(data.scorePercentage).status} />
-              {data.isCleared && <Pill status="cleared" />}
             </div>
             <div className="text-5xl font-bold tabular-nums text-navy">{data.scorePercentage}%</div>
 
@@ -54,9 +53,9 @@ export default function EmployeeResultPage() {
               Previous best: <strong className="tabular-nums">{data.previousBest !== null ? `${data.previousBest}%` : 'First attempt'}</strong>
             </p>
 
-            {!data.isPassed && data.cooldownEndsAt && (
+            {data.cooldownEndsAt && (
               <div className="flex justify-center">
-                <Pill status="cooldown" label={`Retake on ${formatDateIST(data.cooldownEndsAt)}`} />
+                <Pill status="cooldown" label={`Next attempt on ${formatDateIST(data.cooldownEndsAt)}`} />
               </div>
             )}
           </Card>

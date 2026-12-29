@@ -175,7 +175,7 @@ export default function AdminSettingsPage() {
             <Input
               label="Default cooldown days"
               type="number"
-              min={1}
+              min={0}
               max={365}
               value={cooldownDays}
               onChange={(e) => setCooldownDays(Number(e.target.value))}

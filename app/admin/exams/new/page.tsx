@@ -168,7 +168,7 @@ export default function NewExamPage() {
               <Input
                 label="Cooldown days (optional)"
                 type="number"
-                min={1}
+                min={0}
                 max={365}
                 value={cooldownDays}
                 onChange={(e) => setCooldownDays(e.target.value)}

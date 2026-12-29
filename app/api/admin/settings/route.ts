@@ -97,8 +97,8 @@ export async function PATCH(request: NextRequest) {
     const passing = Number(body.defaultPassingPercentage ?? 80);
     const qCount = Number(body.defaultQuestionsPerAttempt ?? 20);
 
-    if (!Number.isInteger(days) || days < 1 || days > 365) {
-      return NextResponse.json({ error: 'Cooldown days must be between 1 and 365' }, { status: 400 });
+    if (!Number.isInteger(days) || days < 0 || days > 365) {
+      return NextResponse.json({ error: 'Cooldown days must be between 0 and 365' }, { status: 400 });
     }
     if (!Number.isInteger(passing) || passing < 1 || passing > 100) {
       return NextResponse.json({ error: 'Passing percentage must be between 1 and 100' }, { status: 400 });

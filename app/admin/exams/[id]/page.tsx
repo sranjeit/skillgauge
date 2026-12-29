@@ -342,7 +342,7 @@ export default function ExamDetailPage() {
               <Input
                 label="Cooldown days"
                 type="number"
-                min={1}
+                min={0}
                 max={365}
                 value={form.cooldown_days}
                 onChange={(e) => setForm({ ...form, cooldown_days: e.target.value })}
