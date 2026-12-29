@@ -27,6 +27,7 @@ export default function ExamSetupPage() {
   const [exams, setExams] = useState<ExamOption[]>([]);
   const [selectedId, setSelectedId] = useState(searchParams.get('examId') || '');
   const [duration, setDuration] = useState(20);
+  const [questionsPerAttempt, setQuestionsPerAttempt] = useState(20);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -44,6 +45,7 @@ export default function ExamSetupPage() {
       if (initial) {
         setSelectedId(initial.id);
         setDuration(initial.duration_minutes);
+        setQuestionsPerAttempt(initial.questions_per_attempt);
       }
     } catch (e: any) {
       setError(e.message || 'Could not load exams.');
@@ -57,17 +59,22 @@ export default function ExamSetupPage() {
   }, [load]);
 
   const selected = exams.find((e) => e.id === selectedId) || null;
-  const shortfall = selected ? Math.max(0, selected.questions_per_attempt - selected.active_question_count) : 0;
+  const requestedQuestions = Number(questionsPerAttempt) || 0;
+  const shortfall = selected ? Math.max(0, requestedQuestions - selected.active_question_count) : 0;
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected || shortfall > 0) return;
+    if (!selected || shortfall > 0 || requestedQuestions < 1) return;
     setSubmitting(true);
     try {
       const res = await fetch('/api/admin/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ exam_id: selected.id, duration_minutes: Number(duration) }),
+        body: JSON.stringify({
+          exam_id: selected.id,
+          duration_minutes: Number(duration),
+          questions_per_attempt: requestedQuestions,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not create session.');
@@ -112,12 +119,15 @@ export default function ExamSetupPage() {
               onChange={(e) => {
                 setSelectedId(e.target.value);
                 const ex = exams.find((x) => x.id === e.target.value);
-                if (ex) setDuration(ex.duration_minutes);
+                if (ex) {
+                  setDuration(ex.duration_minutes);
+                  setQuestionsPerAttempt(ex.questions_per_attempt);
+                }
               }}
             >
               {exams.map((ex) => (
                 <option key={ex.id} value={ex.id}>
-                  {ex.name} ({ex.active_question_count} active questions, {ex.passing_percentage}% pass)
+                  {ex.name} ({ex.active_question_count} active questions, {ex.passing_percentage}% target)
                 </option>
               ))}
             </Select>
@@ -134,9 +144,11 @@ export default function ExamSetupPage() {
                 />
                 <Input
                   label="Questions per attempt"
-                  value={String(selected.questions_per_attempt)}
-                  readOnly
-                  disabled
+                  type="number"
+                  min={1}
+                  max={Math.max(1, selected.active_question_count)}
+                  value={questionsPerAttempt}
+                  onChange={(e) => setQuestionsPerAttempt(Number(e.target.value))}
                   helper={`Active in bank: ${selected.active_question_count}`}
                 />
               </div>
@@ -144,8 +156,8 @@ export default function ExamSetupPage() {
 
             {shortfall > 0 && selected && (
               <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-body-desktop text-red-700 ring-1 ring-red-200">
-                This exam needs {selected.questions_per_attempt} active questions but only has{' '}
-                {selected.active_question_count}. Add {shortfall} more{' '}
+                Requested {requestedQuestions} questions, but this exam only has{' '}
+                {selected.active_question_count} active. Lower the count or add {shortfall} more{' '}
                 {shortfall === 1 ? 'question' : 'questions'} in{' '}
                 <Link href={`/admin/exams/${selected.id}?tab=questions`} className="font-semibold underline">
                   the question bank
@@ -158,7 +170,7 @@ export default function ExamSetupPage() {
               Participants can join for 4 hours or until you start the exam.
             </p>
 
-            <Button type="submit" fullWidth disabled={!selected || shortfall > 0} loading={submitting}>
+            <Button type="submit" fullWidth disabled={!selected || shortfall > 0 || requestedQuestions < 1} loading={submitting}>
               Create session
             </Button>
           </form>

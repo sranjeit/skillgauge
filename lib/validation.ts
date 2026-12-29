@@ -214,6 +214,7 @@ export const SessionCreateSchema = z.object({
   exam_id: z.string().uuid('Valid exam is required'),
   name: z.string().trim().min(1).max(160).optional(),
   duration_minutes: z.coerce.number().int().min(1).max(300).optional(),
+  questions_per_attempt: z.coerce.number().int().min(1).max(500).optional(),
 });
 
 export type QuestionRowStatus = 'new' | 'duplicate_in_bank' | 'duplicate_in_file' | 'invalid';

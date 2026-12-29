@@ -67,9 +67,11 @@ export async function POST(request: NextRequest) {
       .eq('exam_id', exam.id)
       .eq('is_active', true);
 
-    if ((activeQCount || 0) < exam.questions_per_attempt) {
+    const effectiveQuestions = parsed.data.questions_per_attempt ?? exam.questions_per_attempt;
+
+    if ((activeQCount || 0) < effectiveQuestions) {
       return NextResponse.json(
-        { error: `Exam needs at least ${exam.questions_per_attempt} active questions (currently ${activeQCount || 0})` },
+        { error: `Exam needs at least ${effectiveQuestions} active questions (currently ${activeQCount || 0})` },
         { status: 400 },
       );
     }
@@ -91,7 +93,7 @@ export async function POST(request: NextRequest) {
       .insert({
         exam_id: exam.id,
         name: sessionName,
-        questions_per_attempt: exam.questions_per_attempt,
+        questions_per_attempt: effectiveQuestions,
         duration_minutes: parsed.data.duration_minutes ?? exam.duration_minutes,
         passing_percentage: exam.passing_percentage,
         allow_skip: exam.allow_skip,
