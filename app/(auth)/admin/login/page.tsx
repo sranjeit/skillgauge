@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
-import { GaugeIcon } from '@/components/ui/Logo';
+import { CompanyLogo, GaugeIcon } from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/States';
 import { DEFAULT_INITIATIVE_SUBTITLE, DEFAULT_INITIATIVE_TITLE } from '@/lib/branding';
@@ -318,7 +318,8 @@ export default function AdminLoginPage() {
         </div>
 
         {/* Bottom Credit */}
-        <div className="relative z-10 border-t border-white/10 pt-6">
+        <div className="relative z-10 flex items-center justify-between gap-4 border-t border-white/10 pt-6">
+          <CompanyLogo size="sm" framed />
           <p className="text-xs font-medium text-slate-400">
             Developed by Power Plant - C&amp;I Team
           </p>
@@ -383,7 +384,8 @@ export default function AdminLoginPage() {
         </div>
 
         {/* Bottom Row: Mobile credit / desktop spacer */}
-        <div className="space-y-1 text-center lg:hidden">
+        <div className="flex flex-col items-center space-y-2 text-center lg:hidden">
+          <CompanyLogo size="sm" />
           {mobileAttribution && (
             <p className="text-xs font-medium leading-relaxed text-slate-600">
               {mobileAttribution}

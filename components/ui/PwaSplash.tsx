@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { GaugeIcon } from '@/components/ui/Logo';
+import { CompanyLogo, GaugeIcon } from '@/components/ui/Logo';
 
 const SPLASH_SESSION_KEY = 'sg_pwa_splash_shown';
 
@@ -54,7 +54,8 @@ export function PwaSplash() {
       </div>
 
       {/* Bottom attribution */}
-      <div className="text-center">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <CompanyLogo size="md" framed />
         <p className="text-xs font-medium tracking-wide text-sky-100/85">
           Designed &amp; Developed by Power Plant - C&amp;I Team
         </p>

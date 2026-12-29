@@ -55,3 +55,35 @@ export function Logo({
     </span>
   );
 }
+
+export function CompanyLogo({
+  size = 'md',
+  framed = false,
+  className = '',
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  framed?: boolean;
+  className?: string;
+}) {
+  const heightCls =
+    size === 'sm' ? 'h-8' : size === 'lg' ? 'h-14' : 'h-10';
+  const img = (
+    <img
+      src="/images/jsw-jfe-logo.png"
+      alt="JSW JFE Steel Limited"
+      className={`${heightCls} w-auto object-contain select-none`}
+    />
+  );
+
+  if (framed) {
+    return (
+      <span
+        className={`inline-flex items-center justify-center rounded-xl bg-white px-3 py-1.5 shadow-sm ring-1 ring-slate-200/80 ${className}`}
+      >
+        {img}
+      </span>
+    );
+  }
+
+  return <span className={`inline-flex items-center ${className}`}>{img}</span>;
+}

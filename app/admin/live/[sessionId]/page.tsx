@@ -17,7 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
-import { Logo } from '@/components/ui/Logo';
+import { CompanyLogo, Logo } from '@/components/ui/Logo';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { formatDateTimeIST, formatElapsed } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
@@ -248,23 +248,26 @@ export default function BigScreenPage() {
       <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-8 lg:p-10 ${bg}`}>
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                  darkMode
-                    ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30'
-                    : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
-                }`}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Session completed
-              </span>
-              {s.completed_at && (
-                <span className={`text-xs ${muted}`}>{formatDateTimeIST(s.completed_at)}</span>
-              )}
+          <div className="flex flex-wrap items-center gap-4">
+            <CompanyLogo size="md" framed />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                    darkMode
+                      ? 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30'
+                      : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Session completed
+                </span>
+                {s.completed_at && (
+                  <span className={`text-xs ${muted}`}>{formatDateTimeIST(s.completed_at)}</span>
+                )}
+              </div>
+              <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{s.session_name}</h1>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight lg:text-4xl">{s.session_name}</h1>
           </div>
           <div
             className={`flex flex-wrap gap-2 transition-opacity duration-300 ${
@@ -506,45 +509,48 @@ export default function BigScreenPage() {
     <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-6 lg:p-8 ${bg}`}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
-            <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
-            {wakeLock.active && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                  darkMode
-                    ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/30'
-                    : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
-                }`}
-                title="Screen Wake Lock is active so the display won't sleep during the exam"
-              >
-                Screen awake
-              </span>
-            )}
-            {lb.session_code && (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${
-                  darkMode
-                    ? 'bg-sky-400/15 text-sky-200 ring-1 ring-sky-400/35'
-                    : 'bg-sky-50 text-navy ring-1 ring-sky-200'
-                }`}
-              >
-                <span className="uppercase tracking-wider opacity-80">Session code</span>
-                <span className="font-mono text-sm font-bold tracking-[0.18em]">{lb.session_code}</span>
-              </span>
-            )}
-            {disconnectedCount > 0 && (
-              <span
-                role="status"
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/40"
-              >
-                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                {disconnectedCount} disconnected
-              </span>
-            )}
+        <div className="flex flex-wrap items-center gap-4">
+          <CompanyLogo size="md" framed />
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
+              <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
+              {wakeLock.active && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    darkMode
+                      ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/30'
+                      : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                  }`}
+                  title="Screen Wake Lock is active so the display won't sleep during the exam"
+                >
+                  Screen awake
+                </span>
+              )}
+              {lb.session_code && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${
+                    darkMode
+                      ? 'bg-sky-400/15 text-sky-200 ring-1 ring-sky-400/35'
+                      : 'bg-sky-50 text-navy ring-1 ring-sky-200'
+                  }`}
+                >
+                  <span className="uppercase tracking-wider opacity-80">Session code</span>
+                  <span className="font-mono text-sm font-bold tracking-[0.18em]">{lb.session_code}</span>
+                </span>
+              )}
+              {disconnectedCount > 0 && (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/40"
+                >
+                  <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  {disconnectedCount} disconnected
+                </span>
+              )}
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight">{lb.session_name}</h1>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight">{lb.session_name}</h1>
         </div>
 
         <div className="flex items-center gap-6">

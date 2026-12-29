@@ -17,7 +17,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
-import { Logo } from '@/components/ui/Logo';
+import { CompanyLogo, Logo } from '@/components/ui/Logo';
 import { Pill } from '@/components/ui/Pill';
 import { Button } from '@/components/ui/Button';
 
@@ -143,7 +143,10 @@ export function AdminShell({
         <div className="mb-6 px-2 pt-1">
           <Logo variant="white" size={28} />
         </div>
-        {navList}
+        <div className="flex-1">{navList}</div>
+        <div className="mt-6 border-t border-white/10 pt-4">
+          <CompanyLogo size="sm" framed className="w-full" />
+        </div>
       </aside>
 
       {/* Mobile drawer */}
@@ -162,7 +165,10 @@ export function AdminShell({
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            {navList}
+            <div className="flex-1">{navList}</div>
+            <div className="mt-6 border-t border-white/10 pt-4">
+              <CompanyLogo size="sm" framed className="w-full" />
+            </div>
           </aside>
         </div>
       )}

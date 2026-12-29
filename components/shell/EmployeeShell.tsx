@@ -7,6 +7,7 @@ import { Home, BookOpen, User } from 'lucide-react';
 import { OfflineBanner } from '@/components/ui/States';
 import { PwaSplash } from '@/components/ui/PwaSplash';
 import { InstallPwaBanner } from '@/components/ui/InstallPwaBanner';
+import { CompanyLogo } from '@/components/ui/Logo';
 
 const EMP_NAV = [
   { href: '/employee/dashboard', label: 'Home', Icon: Home },
@@ -34,8 +35,9 @@ export function EmployeeShell({
       >
         <InstallPwaBanner />
         <div className="flex flex-1 flex-col">{children}</div>
-        <footer className="mt-8 pt-4 text-center text-[11px] font-medium text-slate-400">
-          Designed &amp; Developed by Power Plant - C&amp;I Team
+        <footer className="mt-8 flex flex-col items-center gap-2 pt-4 text-center text-[11px] font-medium text-slate-400">
+          <CompanyLogo size="sm" />
+          <span>Designed &amp; Developed by Power Plant - C&amp;I Team</span>
         </footer>
       </main>
 

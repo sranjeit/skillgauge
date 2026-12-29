@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Check, Copy, Maximize2, Minimize2, Monitor } from 'lucide-react';
 import { Card, MetricTile } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { CompanyLogo } from '@/components/ui/Logo';
 import { Pill } from '@/components/ui/Pill';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
@@ -195,6 +196,9 @@ export default function SessionReadyPage() {
   if (fullScreenQr && joinDisplay) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-navy-projector p-8 text-white">
+        <div className="absolute left-6 top-6">
+          <CompanyLogo size="md" framed />
+        </div>
         <button
           type="button"
           onClick={() => setFullScreenQr(false)}
