@@ -47,6 +47,28 @@ export function getTimerBand(elapsedSec: number, durationMinutes: number): Timer
   return 'green';
 }
 
+export type PerformanceRating = 'outstanding' | 'excellent' | 'good' | 'average';
+
+export interface ScoreRatingInfo {
+  status: PerformanceRating;
+  label: 'Outstanding' | 'Excellent' | 'Good' | 'Average';
+}
+
+/**
+ * 4-tier constructive performance rating (replaces Pass/Fail labels):
+ * 80–100% -> Outstanding
+ * 60–79%  -> Excellent
+ * 40–59%  -> Good
+ * < 40%   -> Average
+ */
+export function getScoreRating(scorePercentage: number): ScoreRatingInfo {
+  const sc = Number(scorePercentage || 0);
+  if (sc >= 80) return { status: 'outstanding', label: 'Outstanding' };
+  if (sc >= 60) return { status: 'excellent', label: 'Excellent' };
+  if (sc >= 40) return { status: 'good', label: 'Good' };
+  return { status: 'average', label: 'Average' };
+}
+
 /** Live dashboard shows Top 50% of approved participants, capped at max 10. */
 export function getLeaderboardTopLimit(approvedCount: number): number {
   if (approvedCount <= 0) return 0;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildScoreDistribution, getLeaderboardTopLimit, getTimerBand } from '../lib/exam';
+import { buildScoreDistribution, getLeaderboardTopLimit, getScoreRating, getTimerBand } from '../lib/exam';
 
 describe('Phase 5 Big Screen timer bands', () => {
   it('returns green under 70%, amber 70-89%, red at 90%+', () => {
@@ -51,5 +51,16 @@ describe('Phase 5 Big Screen timer bands', () => {
     );
     expect(allParticipated.notParticipatedCount).toBe(0);
     expect(allParticipated.buckets.map((b) => b.label)).toEqual(['<40%', '40–59%', '60–79%', '80–100%']);
+  });
+
+  it('maps score percentages to 4-tier constructive ratings (Outstanding, Excellent, Good, Average)', () => {
+    expect(getScoreRating(100)).toEqual({ status: 'outstanding', label: 'Outstanding' });
+    expect(getScoreRating(80)).toEqual({ status: 'outstanding', label: 'Outstanding' });
+    expect(getScoreRating(79.9)).toEqual({ status: 'excellent', label: 'Excellent' });
+    expect(getScoreRating(60)).toEqual({ status: 'excellent', label: 'Excellent' });
+    expect(getScoreRating(59.9)).toEqual({ status: 'good', label: 'Good' });
+    expect(getScoreRating(40)).toEqual({ status: 'good', label: 'Good' });
+    expect(getScoreRating(39.9)).toEqual({ status: 'average', label: 'Average' });
+    expect(getScoreRating(0)).toEqual({ status: 'average', label: 'Average' });
   });
 });

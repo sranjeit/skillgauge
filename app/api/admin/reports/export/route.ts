@@ -4,6 +4,7 @@ import { requireAdminApi, UnauthorizedError } from '@/lib/auth/admin';
 import { createSupabaseServiceClient } from '@/lib/supabase/admin';
 import { maskMobile } from '@/lib/validation';
 import { logAuditEvent } from '@/lib/audit';
+import { getScoreRating } from '@/lib/exam';
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
     );
 
     const rows = [
-      ['Date', 'Exam', 'Session', 'Employee ID', 'Employee Name', 'Mobile', 'Department', 'Score %', 'Result', 'Corrected'],
+      ['Date', 'Exam', 'Session', 'Employee ID', 'Employee Name', 'Mobile', 'Department', 'Score %', 'Rating', 'Corrected'],
       ...filtered.map((r: any) => [
         new Date(r.computed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
         r.exams?.name || '',
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
         isSuper ? r.employees?.mobile_number : maskMobile(r.employees?.mobile_number || ''),
         r.employees?.departments?.name || '',
         Number(r.score_percentage),
-        r.is_passed ? 'PASS' : 'FAIL',
+        getScoreRating(Number(r.score_percentage)).label,
         r.is_corrected ? 'Yes' : 'No',
       ]),
     ];

@@ -115,13 +115,13 @@ export default function AdminDashboardPage() {
         <MetricTile label="Questions in bank" value={m.questions} />
         <MetricTile label="Total sessions" value={m.sessions} />
         <MetricTile label="Employees appeared" value={m.appeared} />
-        <MetricTile label="Passed" value={m.passed} />
-        <MetricTile label="Failed" value={m.failed} />
-        <MetricTile label="Overall pass rate" value={`${m.passPct}%`} />
+        <MetricTile label="Target achieved" value={m.passed} />
+        <MetricTile label="Below target" value={m.failed} />
+        <MetricTile label="Target achievement rate" value={`${m.passPct}%`} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <ChartCard title="Department-wise pass rate" description="Pass percentage across completed attempts by department">
+        <ChartCard title="Department-wise target rate" description="Target achievement percentage across completed attempts by department">
           {c.departmentPass.length === 0 ? (
             <NoChartData />
           ) : (
@@ -132,13 +132,13 @@ export default function AdminDashboardPage() {
                 <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: tokens.colors.slate500 }} unit="%" />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="passPct" name="Pass %" fill={tokens.colors.navy} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="passPct" name="Target %" fill={tokens.colors.navy} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
         </ChartCard>
 
-        <ChartCard title="Exam-wise pass rate" description="Pass percentage across completed attempts by exam">
+        <ChartCard title="Exam-wise target rate" description="Target achievement percentage across completed attempts by exam">
           {c.examPass.length === 0 ? (
             <NoChartData />
           ) : (
@@ -149,7 +149,7 @@ export default function AdminDashboardPage() {
                 <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: tokens.colors.slate500 }} unit="%" />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="passPct" name="Pass %" fill={tokens.colors.sky} radius={[6, 6, 0, 0]} />
+                <Bar dataKey="passPct" name="Target %" fill={tokens.colors.sky} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}

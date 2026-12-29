@@ -1,4 +1,5 @@
 import {
+  Award,
   CheckCircle2,
   XCircle,
   Clock,
@@ -13,10 +14,17 @@ import {
   ShieldCheck,
   CalendarClock,
   Shield,
+  Sparkles,
+  ThumbsUp,
+  TrendingUp,
   UserCheck,
 } from 'lucide-react';
 
 export type PillStatus =
+  | 'outstanding'
+  | 'excellent'
+  | 'good'
+  | 'average'
   | 'pass'
   | 'fail'
   | 'pending'
@@ -38,8 +46,12 @@ export type PillStatus =
   | 'coordinator';
 
 const CONFIG: Record<PillStatus, { label: string; cls: string; Icon: any }> = {
-  pass: { label: 'Pass', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200', Icon: CheckCircle2 },
-  fail: { label: 'Fail', cls: 'bg-red-50 text-red-800 ring-red-200', Icon: XCircle },
+  outstanding: { label: 'Outstanding', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200', Icon: Award },
+  excellent: { label: 'Excellent', cls: 'bg-sky-50 text-sky-900 ring-sky-200', Icon: Sparkles },
+  good: { label: 'Good', cls: 'bg-amber-50 text-amber-900 ring-amber-200', Icon: ThumbsUp },
+  average: { label: 'Average', cls: 'bg-slate-100 text-slate-700 ring-slate-200', Icon: TrendingUp },
+  pass: { label: 'Outstanding', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200', Icon: Award },
+  fail: { label: 'Average', cls: 'bg-slate-100 text-slate-700 ring-slate-200', Icon: TrendingUp },
   pending: { label: 'Pending', cls: 'bg-slate-100 text-slate-700 ring-slate-200', Icon: Clock },
   pending_approval: { label: 'Pending approval', cls: 'bg-amber-50 text-amber-900 ring-amber-200', Icon: Hourglass },
   ready: { label: 'Ready', cls: 'bg-sky-50 text-sky-900 ring-sky-200', Icon: Clock },

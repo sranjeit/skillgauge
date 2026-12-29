@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { QrScanner, type QrScanResult } from '@/components/ui/QrScanner';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateIST, formatDateTimeIST } from '@/lib/format';
+import { getScoreRating } from '@/lib/exam';
 
 export default function EmployeeExamsPage() {
   const router = useRouter();
@@ -311,7 +312,7 @@ export default function EmployeeExamsPage() {
                           </div>
                           <div className="min-w-0">
                             <div className="truncate text-sm font-semibold text-slate-900">{p.exam_name}</div>
-                            <div className="text-xs text-slate-500">Pass mark {p.passing_percentage}%</div>
+                            <div className="text-xs text-slate-500">Target score {p.passing_percentage}%</div>
                           </div>
                         </div>
                         {p.cooldown_ends_at ? (
@@ -360,7 +361,17 @@ export default function EmployeeExamsPage() {
               </Card>
             ) : (
               <Card padding="none" className="divide-y divide-slate-100 overflow-hidden rounded-2xl">
-                {data.pastAttempts.map((a: any) => (
+                {data.pastAttempts.map((a: any) => {
+                  const rating = getScoreRating(a.score_percentage);
+                  const iconBoxCls =
+                    rating.status === 'outstanding'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : rating.status === 'excellent'
+                        ? 'bg-sky-50 text-sky-700'
+                        : rating.status === 'good'
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-slate-100 text-slate-600';
+                  return (
                   <Link
                     key={a.id}
                     href={`/employee/result/${a.attempt_id || a.id}`}
@@ -368,15 +379,9 @@ export default function EmployeeExamsPage() {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                          a.is_passed ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                        }`}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconBoxCls}`}
                       >
-                        {a.is_passed ? (
-                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <Clock className="h-4 w-4" aria-hidden="true" />
-                        )}
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium text-slate-900">{a.exam_name}</div>
@@ -385,10 +390,11 @@ export default function EmployeeExamsPage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="text-sm font-bold tabular-nums text-slate-900">{a.score_percentage}%</span>
-                      <Pill status={a.is_passed ? 'pass' : 'fail'} />
+                      <Pill status={rating.status} />
                     </div>
                   </Link>
-                ))}
+                  );
+                })}
               </Card>
             )}
           </section>

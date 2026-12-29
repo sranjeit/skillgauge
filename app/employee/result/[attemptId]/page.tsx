@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { Pill } from '@/components/ui/Pill';
 import { Skeleton, ErrorState } from '@/components/ui/States';
 import { formatDateIST } from '@/lib/format';
+import { getScoreRating } from '@/lib/exam';
 
 export default function EmployeeResultPage() {
   const { attemptId } = useParams<{ attemptId: string }>();
@@ -38,11 +39,11 @@ export default function EmployeeResultPage() {
             <div className="text-xs text-slate-500">{formatDateIST(data.submittedAt)}</div>
             <h1 className="text-xl font-semibold text-slate-900">{data.examName}</h1>
             <div className="flex justify-center gap-2">
-              <Pill status={data.isPassed ? 'pass' : 'fail'} />
+              <Pill status={getScoreRating(data.scorePercentage).status} />
               {data.isCleared && <Pill status="cleared" />}
             </div>
             <div className="text-5xl font-bold tabular-nums text-navy">{data.scorePercentage}%</div>
-            <p className="text-xs text-slate-500">Passing mark: {data.passingPercentage}%</p>
+            <p className="text-xs text-slate-500">Target score: {data.passingPercentage}%</p>
 
             <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
               <div><div className="text-lg font-semibold tabular-nums text-emerald-700">{data.scoreCorrect}</div>Correct</div>

@@ -22,6 +22,7 @@ import { Pill } from '@/components/ui/Pill';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { formatDateIST, formatElapsed } from '@/lib/format';
+import { getScoreRating } from '@/lib/exam';
 import { getCountdownBand } from '@/lib/sound';
 
 type OptionLetter = 'A' | 'B' | 'C' | 'D';
@@ -561,13 +562,13 @@ export default function ExamPage() {
             <div className="space-y-2">
               <h1 className="text-section text-slate-900">{state.examName}</h1>
               <div className="flex justify-center gap-2">
-                <Pill status={r.isPassed ? 'pass' : 'fail'} />
+                <Pill status={getScoreRating(r.scorePercentage).status} />
                 {r.isPassed && <Pill status="cleared" />}
               </div>
             </div>
             <div>
               <div className="text-5xl font-bold tabular-nums text-navy">{r.scorePercentage}%</div>
-              <p className="mt-1 text-caption text-slate-500">Passing requirement: {r.passingPercentage}%</p>
+              <p className="mt-1 text-caption text-slate-500">Target score: {r.passingPercentage}%</p>
             </div>
             <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-caption">
               <div>

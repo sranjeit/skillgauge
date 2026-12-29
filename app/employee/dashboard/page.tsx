@@ -19,6 +19,7 @@ import { Pill } from '@/components/ui/Pill';
 import { Button } from '@/components/ui/Button';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/States';
 import { formatDateIST } from '@/lib/format';
+import { getScoreRating } from '@/lib/exam';
 
 export default function EmployeeDashboardPage() {
   const router = useRouter();
@@ -189,7 +190,7 @@ export default function EmployeeDashboardPage() {
                   <Card key={p.exam_id} className="flex items-center justify-between gap-3 rounded-2xl p-3.5">
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold text-slate-900">{p.exam_name}</div>
-                      <div className="text-xs text-slate-500">Pass mark {p.passing_percentage}%</div>
+                      <div className="text-xs text-slate-500">Target score {p.passing_percentage}%</div>
                     </div>
                     {p.cooldown_ends_at ? (
                       <Pill status="cooldown" label={`Retake ${formatDateIST(p.cooldown_ends_at)}`} />
@@ -242,7 +243,17 @@ export default function EmployeeDashboardPage() {
               />
             ) : (
               <Card padding="none" className="divide-y divide-slate-100 overflow-hidden rounded-2xl">
-                {data.pastAttempts.slice(0, 5).map((a: any) => (
+                {data.pastAttempts.slice(0, 5).map((a: any) => {
+                  const rating = getScoreRating(a.score_percentage);
+                  const iconBoxCls =
+                    rating.status === 'outstanding'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : rating.status === 'excellent'
+                        ? 'bg-sky-50 text-sky-700'
+                        : rating.status === 'good'
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-slate-100 text-slate-600';
+                  return (
                   <Link
                     key={a.id}
                     href={`/employee/result/${a.attempt_id || a.id}`}
@@ -250,9 +261,7 @@ export default function EmployeeDashboardPage() {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                          a.is_passed ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                        }`}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconBoxCls}`}
                       >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       </div>
@@ -263,10 +272,11 @@ export default function EmployeeDashboardPage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="text-sm font-bold tabular-nums text-slate-900">{a.score_percentage}%</span>
-                      <Pill status={a.is_passed ? 'pass' : 'fail'} />
+                      <Pill status={rating.status} />
                     </div>
                   </Link>
-                ))}
+                  );
+                })}
               </Card>
             )}
           </section>

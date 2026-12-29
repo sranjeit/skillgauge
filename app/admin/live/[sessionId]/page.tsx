@@ -372,14 +372,14 @@ export default function BigScreenPage() {
               <div className={`rounded-2xl p-6 ${cardBg}`}>
                 <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${muted}`}>
                   <Award className="h-4 w-4" aria-hidden="true" />
-                  Pass Rate
+                  Target Achieved
                 </div>
                 <div className="mt-3 text-5xl font-bold tabular-nums text-emerald-400">
                   {s.pass_rate_pct !== undefined ? `${s.pass_rate_pct}%` : '—'}
                 </div>
                 <div className={`mt-1.5 text-xs ${muted}`}>
-                  {s.passed_count ?? 0} of {s.participant_count} passed
-                  {s.passing_percentage ? ` (Pass ≥ ${s.passing_percentage}%)` : ''}
+                  {s.passed_count ?? 0} of {s.participant_count} achieved target
+                  {s.passing_percentage ? ` (≥ ${s.passing_percentage}%)` : ''}
                 </div>
               </div>
             </div>
@@ -401,12 +401,21 @@ export default function BigScreenPage() {
                   const barColor = bucket.is_not_participated
                     ? 'from-slate-500 to-slate-400'
                     : bucket.label === '<40%'
-                      ? 'from-rose-500 to-rose-400'
+                      ? 'from-indigo-400 to-slate-400'
                       : bucket.label === '40–59%'
                         ? 'from-amber-500 to-amber-400'
                         : bucket.label === '60–79%'
                           ? 'from-sky-500 to-sky-400'
                           : 'from-emerald-500 to-emerald-400';
+                  const tierName = bucket.is_not_participated
+                    ? ''
+                    : bucket.label === '<40%'
+                      ? 'Average'
+                      : bucket.label === '40–59%'
+                        ? 'Good'
+                        : bucket.label === '60–79%'
+                          ? 'Excellent'
+                          : 'Outstanding';
                   return (
                     <div key={bucket.label} className="flex h-full flex-col items-center justify-end gap-2">
                       <span className="text-lg font-bold tabular-nums">{bucket.count}</span>
@@ -422,7 +431,10 @@ export default function BigScreenPage() {
                           style={{ height: `${pctH}%` }}
                         />
                       </div>
-                      <span className={`text-center text-xs font-semibold ${muted}`}>{bucket.label}</span>
+                      <div className="text-center leading-tight">
+                        {tierName && <div className="text-xs font-semibold">{tierName}</div>}
+                        <span className={`text-[11px] font-medium ${muted}`}>{bucket.label}</span>
+                      </div>
                     </div>
                   );
                 })}

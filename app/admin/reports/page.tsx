@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateIST } from '@/lib/format';
+import { getScoreRating } from '@/lib/exam';
 
 type ReportTab = 'attempts' | 'department' | 'exam' | 'employee';
 
@@ -220,7 +221,7 @@ export default function ReportsPage() {
                     <th className="px-4 py-3">Exam</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3 text-right">Score</th>
-                    <th className="px-4 py-3">Result</th>
+                    <th className="px-4 py-3">Rating</th>
                     <th className="px-4 py-3 text-right">Action</th>
                   </tr>
                 </thead>
@@ -238,7 +239,7 @@ export default function ReportsPage() {
                         {r.score_percentage}%
                         {r.is_corrected && <span className="ml-1 text-caption text-amber-700">(edited)</span>}
                       </td>
-                      <td className="px-4 py-3"><Pill status={r.is_passed ? 'pass' : 'fail'} /></td>
+                      <td className="px-4 py-3"><Pill status={getScoreRating(r.score_percentage).status} /></td>
                       <td className="px-4 py-3 text-right">
                         <Button variant="ghost" size="sm" onClick={() => openCorrection(r)}>Correct result</Button>
                       </td>
@@ -254,9 +255,9 @@ export default function ReportsPage() {
                   <tr>
                     <th className="px-4 py-3">Department</th>
                     <th className="px-4 py-3 text-right">Appeared</th>
-                    <th className="px-4 py-3 text-right">Passed</th>
-                    <th className="px-4 py-3 text-right">Failed</th>
-                    <th className="px-4 py-3">Pass %</th>
+                    <th className="px-4 py-3 text-right">Target achieved</th>
+                    <th className="px-4 py-3 text-right">Below target</th>
+                    <th className="px-4 py-3">Target %</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -265,7 +266,7 @@ export default function ReportsPage() {
                       <td className="px-4 py-3 font-medium text-slate-900">{r.department_name}</td>
                       <td className="px-4 py-3 text-right tabular-nums">{r.appeared}</td>
                       <td className="px-4 py-3 text-right tabular-nums text-emerald-700">{r.passed}</td>
-                      <td className="px-4 py-3 text-right tabular-nums text-red-700">{r.failed}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-amber-700">{r.failed}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">

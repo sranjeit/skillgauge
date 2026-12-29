@@ -12,6 +12,7 @@ import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateIST } from '@/lib/format';
+import { getScoreRating } from '@/lib/exam';
 
 type Tab = 'settings' | 'questions' | 'sessions' | 'history';
 
@@ -572,7 +573,7 @@ export default function ExamDetailPage() {
                     <th className="px-4 py-3">Employee</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3 text-right">Score</th>
-                    <th className="px-4 py-3">Result</th>
+                    <th className="px-4 py-3">Rating</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -581,7 +582,7 @@ export default function ExamDetailPage() {
                       <td className="px-4 py-3 font-medium text-slate-900">{r.employee_name}</td>
                       <td className="px-4 py-3 tabular-nums text-slate-500">{formatDateIST(r.computed_at)}</td>
                       <td className="px-4 py-3 text-right font-semibold tabular-nums text-navy">{r.score_percentage}%</td>
-                      <td className="px-4 py-3"><Pill status={r.is_passed ? 'pass' : 'fail'} /></td>
+                      <td className="px-4 py-3"><Pill status={getScoreRating(r.score_percentage).status} /></td>
                     </tr>
                   ))}
                 </tbody>
