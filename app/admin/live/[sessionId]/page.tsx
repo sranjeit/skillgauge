@@ -508,10 +508,10 @@ export default function BigScreenPage() {
   return (
     <div className={`fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto p-6 lg:p-8 ${bg}`}>
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+      <div className="grid items-center gap-4 border-b border-white/10 pb-5 lg:grid-cols-[1fr_auto_1fr]">
         <div className="flex flex-wrap items-center gap-4">
           <CompanyLogo size="md" framed />
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
               <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
@@ -527,18 +527,6 @@ export default function BigScreenPage() {
                   Screen awake
                 </span>
               )}
-              {lb.session_code && (
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${
-                    darkMode
-                      ? 'bg-sky-400/15 text-sky-200 ring-1 ring-sky-400/35'
-                      : 'bg-sky-50 text-navy ring-1 ring-sky-200'
-                  }`}
-                >
-                  <span className="uppercase tracking-wider opacity-80">Session code</span>
-                  <span className="font-mono text-sm font-bold tracking-[0.18em]">{lb.session_code}</span>
-                </span>
-              )}
               {disconnectedCount > 0 && (
                 <span
                   role="status"
@@ -549,11 +537,39 @@ export default function BigScreenPage() {
                 </span>
               )}
             </div>
-            <h1 className="text-3xl font-bold tracking-tight">{lb.session_name}</h1>
+            <h1 className="truncate text-2xl font-bold tracking-tight xl:text-3xl">{lb.session_name}</h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-6">
+        {/* Centered Aesthetic Session Code */}
+        <div className="flex justify-center">
+          {lb.session_code && (
+            <div
+              className={`flex flex-col items-center rounded-2xl px-6 py-2.5 backdrop-blur-md ${
+                darkMode
+                  ? 'bg-gradient-to-b from-sky-400/15 to-white/[0.04] ring-1 ring-sky-300/35 shadow-[0_0_28px_rgba(56,189,248,0.14)]'
+                  : 'bg-gradient-to-b from-sky-50 to-white ring-1 ring-sky-200 shadow-sm'
+              }`}
+            >
+              <span
+                className={`text-[10px] font-semibold uppercase tracking-[0.24em] ${
+                  darkMode ? 'text-sky-300/90' : 'text-sky-700'
+                }`}
+              >
+                Session code
+              </span>
+              <span
+                className={`mt-0.5 pl-[0.28em] font-mono text-3xl font-extrabold tracking-[0.28em] tabular-nums xl:text-4xl ${
+                  darkMode ? 'text-white' : 'text-navy'
+                }`}
+              >
+                {lb.session_code}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-6">
           <div className="text-right">
             <div className={`text-xs font-medium uppercase tracking-wider ${muted}`}>
               {band === 'danger' ? 'Final minute' : band === 'warning' ? 'Last 5 minutes' : 'Time remaining'}
