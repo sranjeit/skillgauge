@@ -12,6 +12,7 @@ import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateTimeIST, formatElapsed } from '@/lib/format';
+import { useScreenWakeLock } from '@/lib/useWakeLock';
 
 type FilterTab = 'waiting' | 'approved' | 'rejected';
 
@@ -43,6 +44,9 @@ export default function SessionReadyPage() {
   // Cancel modal
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+
+  // Keep projector awake while QR join screen is open or session is live
+  useScreenWakeLock(fullScreenQr || data?.session?.status === 'ready' || data?.session?.status === 'in_progress');
 
   const load = useCallback(async () => {
     try {

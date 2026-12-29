@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { formatDateTimeIST, formatElapsed } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
+import { useScreenWakeLock } from '@/lib/useWakeLock';
 
 export default function SessionMonitoringPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -30,6 +31,8 @@ export default function SessionMonitoringPage() {
   const warned5mRef = useRef(false);
   const warned1mRef = useRef(false);
   const soundOnRef = useRef(true);
+
+  useScreenWakeLock(data?.session?.status === 'in_progress');
 
   useEffect(() => {
     soundOnRef.current = soundOn;

@@ -24,6 +24,7 @@ import { ErrorState, Skeleton } from '@/components/ui/States';
 import { formatDateIST, formatElapsed } from '@/lib/format';
 import { getScoreRating } from '@/lib/exam';
 import { getCountdownBand } from '@/lib/sound';
+import { useScreenWakeLock } from '@/lib/useWakeLock';
 
 type OptionLetter = 'A' | 'B' | 'C' | 'D';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'offline' | 'sync_pending' | 'sync_failed';
@@ -90,6 +91,11 @@ export default function ExamPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [timedOut, setTimedOut] = useState(false);
+
+  // Keep employee phone screen awake while waiting for exam start or answering questions
+  useScreenWakeLock(
+    state?.phase === 'waiting' || state?.phase === 'rules' || (state?.phase === 'question' && !timedOut),
+  );
 
   const offsetMsRef = useRef(0);
   const currentOrderRef = useRef<number | null>(null);

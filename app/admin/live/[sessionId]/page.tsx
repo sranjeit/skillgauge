@@ -21,6 +21,7 @@ import { Logo } from '@/components/ui/Logo';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { formatDateTimeIST, formatElapsed } from '@/lib/format';
 import { getCountdownBand, playTimerAlert } from '@/lib/sound';
+import { useScreenWakeLock } from '@/lib/useWakeLock';
 
 export default function BigScreenPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -41,6 +42,9 @@ export default function BigScreenPage() {
   const reachedMilestonesRef = useRef<Set<string>>(new Set());
   const milestoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Keep projector / display awake while the exam session is live
+  const wakeLock = useScreenWakeLock(data?.mode === 'live');
 
   // #2: Track browser fullscreen state
   useEffect(() => {
@@ -505,6 +509,18 @@ export default function BigScreenPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
             <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>Live examination</p>
+            {wakeLock.active && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  darkMode
+                    ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/30'
+                    : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                }`}
+                title="Screen Wake Lock is active so the display won't sleep during the exam"
+              >
+                Screen awake
+              </span>
+            )}
             {lb.session_code && (
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${
